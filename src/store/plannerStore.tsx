@@ -1,12 +1,13 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { MASTER_COURSE_MAP } from '../data/itsCurriculum';
 import { createDefaultState, krsStorage } from '../services/storage';
 import type {
   CourseCompletionStatus,
+  CustomCourseSchedule,
+  CustomScheduleConflict,
   DerivedScheduleBlock,
   KrsPlannerState,
   MasterCourse,
-  ScheduleConflict,
-  ScheduleSlotOverride,
   SemesterParity,
   StudentProfile,
 } from '../types/planner';
@@ -14,12 +15,13 @@ import {
   buildDefaultCourseStatuses,
   clampIps,
   deriveScheduleFromKrs,
-  detectScheduleConflicts,
+  detectCustomScheduleConflicts,
   getDayLabel,
   getMaxSksFromIps,
   getSemesterParity,
-  makeScheduleOverrideKey,
+  makeCustomScheduleKey,
   validateAddCourse,
+  validateCustomScheduleCandidate,
   validateKrsSubmission,
 } from '../utils/academicLogic';
 
@@ -35,8 +37,11 @@ interface PlannerContextValue {
   activeParity: SemesterParity;
   krsStatus: ReturnType<typeof validateKrsSubmission>;
   scheduleBlocks: DerivedScheduleBlock[];
+  departmentBlocks: DerivedScheduleBlock[];
+  customBlocks: DerivedScheduleBlock[];
+  flexibleCourses: MasterCourse[];
   unscheduledCourses: MasterCourse[];
-  conflicts: ScheduleConflict[];
+  customConflicts: CustomScheduleConflict[];
   hasUnsavedKrsChanges: boolean;
   toasts: ToastMessage[];
   pushToast: (text: string, tone?: ToastMessage['tone']) => void;
@@ -49,9 +54,12 @@ interface PlannerContextValue {
   setCourseStatus: (courseId: string, status: CourseCompletionStatus) => void;
   resetCourseStatusesForSemester: (semester?: number) => void;
 
-  // Schedule Alternative Overrides (Conflict Resolution)
-  applyScheduleAlternative: (baseBlockId: string, override: ScheduleSlotOverride) => void;
-  resetScheduleAlternative: (baseBlockId: string) => void;
+  // Custom Schedule Picker for Selected Non-Department / MKU Courses (validated against packaged dept schedule)
+  saveCustomCourseSchedule: (
+    courseId: string,
+    slot: Omit<CustomCourseSchedule, 'courseId'>
+  ) => { ok: boolean; error?: string };
+  removeCustomCourseSchedule: (courseId: string) => void;
 
   // KRS Operations (strict parity + strict prerequisites + strict IPS-based SKS limit)
   toggleCourseSelection: (courseId: string) => { ok: boolean; error?: string };
@@ -80,7 +88,7 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4000);
+    }, 3800);
   };
 
   const dismissToast = (id: string) => {
@@ -113,18 +121,24 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
     ]
   );
 
-  const { blocks: scheduleBlocks, unscheduledCourses } = useMemo(
+  const {
+    blocks: scheduleBlocks,
+    departmentBlocks,
+    customBlocks,
+    flexibleCourses,
+    unscheduledCourses,
+  } = useMemo(
     () =>
       deriveScheduleFromKrs(
         state.selectedCourseIds,
         state.profile.academicYear,
-        state.scheduleOverrides
+        state.customSchedules
       ),
-    [state.selectedCourseIds, state.profile.academicYear, state.scheduleOverrides]
+    [state.selectedCourseIds, state.profile.academicYear, state.customSchedules]
   );
 
-  const conflicts = useMemo(
-    () => detectScheduleConflicts(scheduleBlocks),
+  const customConflicts = useMemo(
+    () => detectCustomScheduleConflicts(scheduleBlocks),
     [scheduleBlocks]
   );
 
@@ -143,9 +157,6 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ? Math.min(8, Math.max(1, Math.round(patch.activeSemester)))
           : prev.profile.activeSemester;
 
-      // Keep courseStatuses intact when editing name/IPS, only refresh defaults if semester changed
-      // AND user hasn't customized higher semesters yet? Even safer: preserve all existing overrides,
-      // and auto-mark newly-earlier semesters Lulus when moving up so switching Sem 3 -> Sem 4 feels natural.
       let nextStatuses = prev.courseStatuses;
       if (patch.activeSemester !== undefined && nextSem !== prev.profile.activeSemester) {
         nextStatuses = buildDefaultCourseStatuses(nextSem);
@@ -184,32 +195,44 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
     pushToast(`Riwayat kelulusan disesuaikan untuk Semester ${targetSem}`, 'info');
   };
 
-  const applyScheduleAlternative = (baseBlockId: string, override: ScheduleSlotOverride) => {
-    const key = makeScheduleOverrideKey(state.profile.academicYear, baseBlockId);
+  const saveCustomCourseSchedule = (
+    courseId: string,
+    slot: Omit<CustomCourseSchedule, 'courseId'>
+  ): { ok: boolean; error?: string } => {
+    const check = validateCustomScheduleCandidate(
+      courseId,
+      { day: slot.day, startTime: slot.startTime, endTime: slot.endTime },
+      scheduleBlocks
+    );
+    if (!check.valid) {
+      pushToast(check.reason ?? 'Jadwal bentrok dengan jadwal paket departemen!', 'error');
+      return { ok: false, error: check.reason };
+    }
+
+    const key = makeCustomScheduleKey(state.profile.academicYear, courseId);
+    const courseName = MASTER_COURSE_MAP[courseId]?.name ?? courseId;
     setState((prev) => ({
       ...prev,
-      scheduleOverrides: {
-        ...prev.scheduleOverrides,
-        [key]: override,
+      customSchedules: {
+        ...prev.customSchedules,
+        [key]: { ...slot, courseId },
       },
     }));
     pushToast(
-      `Jadwal dipindah ke ${override.classLabel}: ${getDayLabel(override.day)}, ${override.startTime}–${override.endTime} (${override.room})`,
+      `Jadwal ${courseName} diatur: ${getDayLabel(slot.day)}, ${slot.startTime}–${slot.endTime} (${slot.room})`,
       'success'
     );
+    return { ok: true };
   };
 
-  const resetScheduleAlternative = (baseBlockId: string) => {
-    const key = makeScheduleOverrideKey(state.profile.academicYear, baseBlockId);
+  const removeCustomCourseSchedule = (courseId: string) => {
+    const key = makeCustomScheduleKey(state.profile.academicYear, courseId);
     setState((prev) => {
-      const next = { ...prev.scheduleOverrides };
+      const next = { ...prev.customSchedules };
       delete next[key];
-      return {
-        ...prev,
-        scheduleOverrides: next,
-      };
+      return { ...prev, customSchedules: next };
     });
-    pushToast('Jadwal dikembalikan ke slot asli', 'info');
+    pushToast('Jadwal pilihan mata kuliah dihapus', 'info');
   };
 
   const toggleCourseSelection = (courseId: string): { ok: boolean; error?: string } => {
@@ -297,8 +320,11 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
         activeParity,
         krsStatus,
         scheduleBlocks,
+        departmentBlocks,
+        customBlocks,
+        flexibleCourses,
         unscheduledCourses,
-        conflicts,
+        customConflicts,
         hasUnsavedKrsChanges,
         toasts,
         pushToast,
@@ -306,8 +332,8 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updateProfile,
         setCourseStatus,
         resetCourseStatusesForSemester,
-        applyScheduleAlternative,
-        resetScheduleAlternative,
+        saveCustomCourseSchedule,
+        removeCustomCourseSchedule,
         toggleCourseSelection,
         removeCourseSelection,
         clearSelection,

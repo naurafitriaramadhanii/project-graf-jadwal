@@ -30,16 +30,16 @@ class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center p-6 bg-[#EEF5E4]">
+        <div className="min-h-screen flex items-center justify-center p-6 bg-[#F8F6F1]">
           <div className="max-w-md w-full flat-card p-6 text-center space-y-3">
-            <h1 className="font-display text-xl font-extrabold text-[#181B18]">
+            <h1 className="font-display text-xl font-extrabold text-[#0F1F3D]">
               Terjadi kendala tampilan
             </h1>
-            <p className="text-xs text-[#6C766A]">{this.state.message}</p>
+            <p className="text-xs text-[#5F7396]">{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-5 py-2.5 rounded-full bg-[#181B18] text-[#A2CA56] text-xs font-extrabold cursor-pointer"
+              className="px-5 py-2.5 rounded-full bg-[#1D4ED8] text-white text-xs font-extrabold cursor-pointer"
             >
               Muat Ulang Halaman
             </button>

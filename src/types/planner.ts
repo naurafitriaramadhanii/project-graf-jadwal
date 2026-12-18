@@ -74,9 +74,10 @@ export interface CourseOffering {
   schedules: CourseScheduleSlot[];
 }
 
+export type ScheduleBlockSource = 'department' | 'custom';
+
 export interface DerivedScheduleBlock {
   id: string;
-  baseBlockId: string;
   courseId: string;
   courseCode: string;
   courseName: string;
@@ -89,11 +90,14 @@ export interface DerivedScheduleBlock {
   room: string;
   sessionType: 'Kuliah' | 'Praktikum';
   note?: string;
-  isAlternative?: boolean;
+  /** 'department' = Official packaged Dep. Statistika ITS schedule (always synced); 'custom' = student-picked slot for MKU / non-dept course */
+  source: ScheduleBlockSource;
   classLabel?: string;
 }
 
-export interface ScheduleSlotOverride {
+/** Student-selected class/time slot specifically for selected courses that are outside the packaged department schedule */
+export interface CustomCourseSchedule {
+  courseId: string;
   day: DayOfWeek;
   startTime: string;
   endTime: string;
@@ -101,25 +105,21 @@ export interface ScheduleSlotOverride {
   classLabel: string;
 }
 
-export interface AlternativeScheduleOption {
+export interface RecommendedScheduleSlot {
   id: string;
   classLabel: string;
   day: DayOfWeek;
   startTime: string;
   endTime: string;
   room: string;
-  sessionType: 'Kuliah' | 'Praktikum';
-  lecturers: string[];
   dayLoadCount: number;
 }
 
-export interface ScheduleConflict {
-  id: string;
+export interface CustomScheduleConflict {
+  customCourseId: string;
+  customCourseName: string;
+  clashesWithCourseName: string;
   day: DayOfWeek;
-  blockAId: string;
-  blockBId: string;
-  courseAName: string;
-  courseBName: string;
   overlapStart: string;
   overlapEnd: string;
   overlapMinutes: number;
@@ -137,8 +137,8 @@ export interface KrsPlannerState {
   profile: StudentProfile;
   /** Simulated / recorded completion status of prior curriculum courses (for strict prerequisite validation) */
   courseStatuses: Record<string, CourseCompletionStatus>;
-  /** Selected conflict-free alternative schedule overrides keyed by `${academicYear}::${baseBlockId}` */
-  scheduleOverrides: Record<string, ScheduleSlotOverride>;
+  /** Student-configured schedule slots for selected non-department/MKU courses keyed by `${academicYear}::${courseId}` */
+  customSchedules: Record<string, CustomCourseSchedule>;
   selectedCourseIds: string[];
   submittedCourseIds: string[];
   submittedAt: string | null;

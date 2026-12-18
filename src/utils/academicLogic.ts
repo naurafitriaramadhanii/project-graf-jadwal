@@ -6,16 +6,18 @@ import {
 } from '../data/itsCurriculum';
 import type {
   AcademicYearId,
-  AlternativeScheduleOption,
   CourseCompletionStatus,
   CourseOffering,
+  CustomCourseSchedule,
+  CustomScheduleConflict,
   DayOfWeek,
   DerivedScheduleBlock,
   MasterCourse,
-  ScheduleConflict,
-  ScheduleSlotOverride,
+  RecommendedScheduleSlot,
   SemesterParity,
 } from '../types/planner';
+
+export const LECTURER_TBA_LABEL = 'Dosen akan diumumkan menyusul';
 
 export const WEEKDAYS: { value: DayOfWeek; label: string; short: string }[] = [
   { value: 1, label: 'Senin', short: 'Sen' },
@@ -72,18 +74,11 @@ export function formatIpsId(ips: number): string {
   return clampIps(ips).toFixed(2).replace('.', ',');
 }
 
-/**
- * Selectable KRS courses: all official core courses (excluding generic slot placeholders
- * because real official electives are directly selectable!) + all 11 official electives.
- */
 export const SELECTABLE_KRS_COURSES: MasterCourse[] = [
   ...CORE_CURRICULUM_COURSES.filter((c) => !c.isElectiveSlot),
   ...ELECTIVE_COURSES,
 ];
 
-/**
- * All courses that serve as prerequisites for at least one course in the ITS 2023-2028 curriculum.
- */
 export const PREREQUISITE_MASTER_COURSES: MasterCourse[] = (() => {
   const prereqIds = new Set<string>();
   for (const c of CORE_CURRICULUM_COURSES) {
@@ -142,11 +137,6 @@ export interface CourseEligibilityResult {
   primaryReason?: string;
 }
 
-/**
- * Evaluates BOTH strict KRS eligibility rules for a course:
- * 1. Semester Parity Rule (Ganjil: 1,3,5,7 vs Genap: 2,4,6,8 — acceleration allowed only on same parity)
- * 2. Strict Prerequisite Rule (ALL prerequisite courses must have status === 'Lulus')
- */
 export function evaluateCourseEligibility(
   course: MasterCourse,
   activeSemester: number,
@@ -250,7 +240,6 @@ export function validateAddCourse(
     };
   }
 
-  // 1. Check Semester Parity & 2. Strict Prerequisite rules FIRST
   const eligibility = evaluateCourseEligibility(candidate, activeSemester, courseStatuses);
   if (!eligibility.parityValid) {
     return {
@@ -278,7 +267,6 @@ export function validateAddCourse(
     };
   }
 
-  // 3. Check IPS-based SKS limit
   const projectedSks = currentSks + candidate.sks;
   const remainingSks = Math.max(0, maxSks - currentSks);
 
@@ -394,7 +382,7 @@ export function validateKrsSubmission(
 }
 
 // ============================================================
-// TIME, AUTOMATIC SCHEDULE DERIVATION & CONFLICT GRAPH
+// PACKAGED DEPARTMENT SCHEDULES + CUSTOM MKU/EXTERNAL SCHEDULE ENGINE
 // ============================================================
 
 export function timeToMinutes(time: string): number {
@@ -418,28 +406,39 @@ export function getDayLabel(day: DayOfWeek): string {
 
 export function formatLecturersReadOnly(offering: CourseOffering | null): string {
   if (!offering || offering.lecturers.length === 0) {
-    return 'Belum ditentukan';
+    return LECTURER_TBA_LABEL;
   }
   return offering.lecturers.join(' • ');
 }
 
-export function makeScheduleOverrideKey(
-  academicYear: AcademicYearId,
-  baseBlockId: string
-): string {
-  return `${academicYear}::${baseBlockId}`;
+export function makeCustomScheduleKey(academicYear: AcademicYearId, courseId: string): string {
+  return `${academicYear}::${courseId}`;
 }
 
+/**
+ * Derives schedules for all selected KRS courses:
+ * - Official Departemen Statistika ITS courses (`departmentBlocks`) are treated as a fixed, synchronized package.
+ * - Selected non-department / MKU / non-packaged courses (`flexibleCourses`) can be assigned a custom slot
+ *   by the student, strictly validated against the packaged department timetable and other custom slots.
+ */
 export function deriveScheduleFromKrs(
   selectedCourseIds: string[],
   academicYear: AcademicYearId,
-  scheduleOverrides: Record<string, ScheduleSlotOverride> = {}
+  customSchedules: Record<string, CustomCourseSchedule> = {}
 ): {
   blocks: DerivedScheduleBlock[];
+  departmentBlocks: DerivedScheduleBlock[];
+  customBlocks: DerivedScheduleBlock[];
+  /** All selected courses that do NOT have a packaged official department timetable (e.g. Kalkulus II, Pancasila, Bahasa Inggris, Teknopreneur) */
+  flexibleCourses: MasterCourse[];
+  /** Subset of flexibleCourses that still have no custom schedule assigned yet */
   unscheduledCourses: MasterCourse[];
 } {
-  const blocks: DerivedScheduleBlock[] = [];
+  const departmentBlocks: DerivedScheduleBlock[] = [];
+  const customBlocks: DerivedScheduleBlock[] = [];
+  const flexibleCourses: MasterCourse[] = [];
   const unscheduledCourses: MasterCourse[] = [];
+
   const uniqueIds = Array.from(new Set(selectedCourseIds));
 
   for (const cid of uniqueIds) {
@@ -447,184 +446,149 @@ export function deriveScheduleFromKrs(
     if (!course) continue;
 
     const offering = getCourseOffering(cid, academicYear);
-    if (!offering || offering.schedules.length === 0) {
-      unscheduledCourses.push(course);
-      continue;
-    }
-
-    offering.schedules.forEach((slot, idx) => {
-      const baseBlockId = `${cid}-${slot.day}-${slot.startTime}-${idx}`;
-      const override = scheduleOverrides[makeScheduleOverrideKey(academicYear, baseBlockId)];
-
-      blocks.push({
-        id: baseBlockId,
-        baseBlockId,
-        courseId: cid,
-        courseCode: course.code,
-        courseName: course.name,
-        sks: course.sks,
-        recommendedSemester: course.recommendedSemester,
-        lecturers: offering.lecturers,
-        day: override ? override.day : slot.day,
-        startTime: override ? override.startTime : slot.startTime,
-        endTime: override ? override.endTime : slot.endTime,
-        room: override ? override.room : slot.room,
-        sessionType: slot.sessionType,
-        note: override ? undefined : slot.note,
-        isAlternative: Boolean(override),
-        classLabel: override?.classLabel,
+    if (offering && offering.schedules.length > 0) {
+      offering.schedules.forEach((slot, idx) => {
+        departmentBlocks.push({
+          id: `dept-${cid}-${slot.day}-${slot.startTime}-${idx}`,
+          courseId: cid,
+          courseCode: course.code,
+          courseName: course.name,
+          sks: course.sks,
+          recommendedSemester: course.recommendedSemester,
+          lecturers: offering.lecturers,
+          day: slot.day,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+          room: slot.room,
+          sessionType: slot.sessionType,
+          note: slot.note,
+          source: 'department',
+        });
       });
-    });
-  }
-
-  blocks.sort((a, b) => a.day - b.day || timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-  return { blocks, unscheduledCourses };
-}
-
-const ITS_LAB_ROOMS = ['LAB T', 'LAB B', 'LAB QC', 'Lab S', 'Lab TW1-902'];
-const ITS_LECTURE_ROOMS = ['T102', 'T103A', 'T103B', 'T104A', 'T104B', 'F105'];
-const ALTERNATIVE_CLASS_LABELS = [
-  'Kelas Paralel B',
-  'Kelas Paralel C',
-  'Kelas Paralel D',
-  'Sesi Alternatif 1',
-  'Sesi Alternatif 2',
-  'Sesi Alternatif 3',
-];
-const STANDARD_START_MINUTES = [
-  7 * 60 + 30,  // 07:30
-  10 * 60,      // 10:00
-  13 * 60,      // 13:00
-  15 * 60 + 30, // 15:30
-];
-
-/**
- * Computes conflict-free alternative classes/days/times (Senin–Jumat) for a conflicting schedule block.
- * Every returned option is strictly verified to have ZERO time overlap with ALL other enrolled blocks.
- */
-export function findConflictFreeAlternatives(
-  targetBlock: DerivedScheduleBlock,
-  allBlocks: DerivedScheduleBlock[],
-  maxOptions = 6
-): AlternativeScheduleOption[] {
-  const startOrig = timeToMinutes(targetBlock.startTime);
-  const endOrig = timeToMinutes(targetBlock.endTime);
-  const duration = Math.max(90, endOrig - startOrig);
-
-  const otherBlocks = allBlocks.filter((b) => b.id !== targetBlock.id);
-  const isLabRoom =
-    targetBlock.sessionType === 'Praktikum' ||
-    targetBlock.room.toLowerCase().includes('lab');
-  const roomPool = isLabRoom ? ITS_LAB_ROOMS : ITS_LECTURE_ROOMS;
-
-  // Count how many sessions exist per weekday so we prioritize lighter days first
-  const loadByDay: Record<DayOfWeek, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-  for (const b of otherBlocks) {
-    loadByDay[b.day] = (loadByDay[b.day] ?? 0) + 1;
-  }
-
-  // Sort weekdays from lightest to busiest (putting original day later so user gets fresh day choices first)
-  const orderedDays = ([1, 2, 3, 4, 5] as DayOfWeek[]).sort((a, b) => {
-    const loadDiff = loadByDay[a] - loadByDay[b];
-    if (loadDiff !== 0) return loadDiff;
-    if (a === targetBlock.day) return 1;
-    if (b === targetBlock.day) return -1;
-    return a - b;
-  });
-
-  // Deterministic room offset from courseId so different courses vary rooms naturally
-  const seed = targetBlock.courseId
-    .split('')
-    .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-
-  const options: AlternativeScheduleOption[] = [];
-
-  for (const day of orderedDays) {
-    for (let sIdx = 0; sIdx < STANDARD_START_MINUTES.length; sIdx++) {
-      if (options.length >= maxOptions) break;
-
-      const candStart = STANDARD_START_MINUTES[sIdx];
-      const candEnd = candStart + duration;
-      // Keep classes within campus hours (<= 19:00)
-      if (candEnd > 19 * 60) continue;
-
-      // Skip identical day+time slot as the conflicting block
-      if (day === targetBlock.day && candStart === startOrig && candEnd === endOrig) {
-        continue;
+    } else {
+      flexibleCourses.push(course);
+      const custom = customSchedules[makeCustomScheduleKey(academicYear, cid)];
+      if (custom) {
+        customBlocks.push({
+          id: `custom-${cid}`,
+          courseId: cid,
+          courseCode: course.code,
+          courseName: course.name,
+          sks: course.sks,
+          recommendedSemester: course.recommendedSemester,
+          lecturers: offering?.lecturers ?? [],
+          day: custom.day,
+          startTime: custom.startTime,
+          endTime: custom.endTime,
+          room: custom.room,
+          sessionType: 'Kuliah',
+          source: 'custom',
+          classLabel: custom.classLabel,
+        });
+      } else {
+        unscheduledCourses.push(course);
       }
-
-      // Skip Friday midday prayer window overlap (11:30–13:00)
-      if (day === 5 && Math.max(candStart, 11 * 60 + 30) < Math.min(candEnd, 13 * 60)) {
-        continue;
-      }
-
-      // Strict check: zero overlap with ALL other enrolled blocks on the same day
-      const clashesWithOther = otherBlocks.some((other) => {
-        if (other.day !== day) return false;
-        const oStart = timeToMinutes(other.startTime);
-        const oEnd = timeToMinutes(other.endTime);
-        return Math.max(candStart, oStart) < Math.min(candEnd, oEnd);
-      });
-
-      if (clashesWithOther) continue;
-
-      const room = roomPool[(seed + day + sIdx) % roomPool.length];
-      const classLabel =
-        ALTERNATIVE_CLASS_LABELS[options.length] ?? `Alternatif ${options.length + 1}`;
-
-      options.push({
-        id: `alt-${targetBlock.baseBlockId}-${day}-${candStart}`,
-        classLabel,
-        day,
-        startTime: minutesToTime(candStart),
-        endTime: minutesToTime(candEnd),
-        room,
-        sessionType: targetBlock.sessionType,
-        lecturers: targetBlock.lecturers,
-        dayLoadCount: loadByDay[day],
-      });
     }
-    if (options.length >= maxOptions) break;
   }
 
-  return options;
+  const sortBlocks = (a: DerivedScheduleBlock, b: DerivedScheduleBlock) =>
+    a.day - b.day || timeToMinutes(a.startTime) - timeToMinutes(b.startTime);
+
+  departmentBlocks.sort(sortBlocks);
+  customBlocks.sort(sortBlocks);
+  const blocks = [...departmentBlocks, ...customBlocks].sort(sortBlocks);
+
+  return {
+    blocks,
+    departmentBlocks,
+    customBlocks,
+    flexibleCourses,
+    unscheduledCourses,
+  };
 }
 
 /**
- * Interval Graph Conflict Detection (Senin–Jumat):
- * Detects any overlapping time interval between two distinct courses on the same day.
+ * Validates a candidate schedule slot for a selected non-department / MKU course against
+ * ALL packaged department schedules AND all other manually scheduled courses.
  */
-export function detectScheduleConflicts(blocks: DerivedScheduleBlock[]): ScheduleConflict[] {
-  const conflicts: ScheduleConflict[] = [];
+export function validateCustomScheduleCandidate(
+  courseId: string,
+  candidate: { day: DayOfWeek; startTime: string; endTime: string },
+  allBlocks: DerivedScheduleBlock[]
+): {
+  valid: boolean;
+  reason?: string;
+  clashingBlock?: DerivedScheduleBlock;
+} {
+  const startC = timeToMinutes(candidate.startTime);
+  const endC = timeToMinutes(candidate.endTime);
 
-  for (let i = 0; i < blocks.length; i++) {
-    const a = blocks[i];
-    const startA = timeToMinutes(a.startTime);
-    const endA = timeToMinutes(a.endTime);
+  if (endC <= startC) {
+    return {
+      valid: false,
+      reason: 'Jam selesai harus lebih besar dari jam mulai.',
+    };
+  }
+
+  const others = allBlocks.filter(
+    (b) => !(b.source === 'custom' && b.courseId === courseId)
+  );
+
+  for (const other of others) {
+    if (other.day !== candidate.day) continue;
+    const oStart = timeToMinutes(other.startTime);
+    const oEnd = timeToMinutes(other.endTime);
+    if (Math.max(startC, oStart) < Math.min(endC, oEnd)) {
+      const otherTitle =
+        other.sessionType === 'Praktikum' ? `Praktikum ${other.courseName}` : other.courseName;
+      const originLabel =
+        other.source === 'department' ? 'jadwal paket departemen' : 'jadwal mata kuliah terpilih lainnya';
+      return {
+        valid: false,
+        clashingBlock: other,
+        reason: `Bentrok dengan ${otherTitle} (${originLabel}, ${getDayLabel(other.day)} ${other.startTime}–${other.endTime}). Silakan pilih hari atau jam lain.`,
+      };
+    }
+  }
+
+  return { valid: true };
+}
+
+/**
+ * Checks whether any already-saved custom MKU/external schedules now clash with packaged
+ * department schedules (for example if the user later adds another department course to KRS).
+ * Official department-vs-department pairs are NEVER flagged as conflicts because they are pre-packaged.
+ */
+export function detectCustomScheduleConflicts(
+  allBlocks: DerivedScheduleBlock[]
+): CustomScheduleConflict[] {
+  const conflicts: CustomScheduleConflict[] = [];
+  const customBlocks = allBlocks.filter((b) => b.source === 'custom');
+
+  for (const custom of customBlocks) {
+    const startA = timeToMinutes(custom.startTime);
+    const endA = timeToMinutes(custom.endTime);
     if (endA <= startA) continue;
 
-    for (let j = i + 1; j < blocks.length; j++) {
-      const b = blocks[j];
-      if (a.day !== b.day) continue;
-      if (a.courseId === b.courseId && a.note && b.note && a.note !== b.note) continue;
+    for (const other of allBlocks) {
+      if (other.id === custom.id) continue;
+      if (other.source === 'custom' && other.courseId < custom.courseId) continue;
+      if (other.day !== custom.day) continue;
 
-      const startB = timeToMinutes(b.startTime);
-      const endB = timeToMinutes(b.endTime);
-      if (endB <= startB) continue;
-
+      const startB = timeToMinutes(other.startTime);
+      const endB = timeToMinutes(other.endTime);
       const overlapStart = Math.max(startA, startB);
       const overlapEnd = Math.min(endA, endB);
 
       if (overlapStart < overlapEnd) {
         conflicts.push({
-          id: `${a.id}__${b.id}`,
-          day: a.day,
-          blockAId: a.id,
-          blockBId: b.id,
-          courseAName:
-            a.sessionType === 'Praktikum' ? `Praktikum ${a.courseName}` : a.courseName,
-          courseBName:
-            b.sessionType === 'Praktikum' ? `Praktikum ${b.courseName}` : b.courseName,
+          customCourseId: custom.courseId,
+          customCourseName: custom.courseName,
+          clashesWithCourseName:
+            other.sessionType === 'Praktikum'
+              ? `Praktikum ${other.courseName}`
+              : other.courseName,
+          day: custom.day,
           overlapStart: minutesToTime(overlapStart),
           overlapEnd: minutesToTime(overlapEnd),
           overlapMinutes: overlapEnd - overlapStart,
@@ -636,19 +600,77 @@ export function detectScheduleConflicts(blocks: DerivedScheduleBlock[]): Schedul
   return conflicts;
 }
 
-export function getConflictingBlockIds(conflicts: ScheduleConflict[]): Set<string> {
-  const set = new Set<string>();
-  for (const c of conflicts) {
-    set.add(c.blockAId);
-    set.add(c.blockBId);
-  }
-  return set;
-}
+const MKU_ROOMS = ['TW1-1001', 'TW1-1003', 'TW1-1005', 'U-104 (FSAD)', 'U-105 (FSAD)', 'T102'];
+const STANDARD_MKU_STARTS = [
+  7 * 60 + 30,  // 07:30
+  10 * 60,      // 10:00
+  13 * 60,      // 13:00
+  15 * 60 + 30, // 15:30
+];
+const CLASS_LABELS = ['Kelas A', 'Kelas B', 'Kelas C', 'Kelas D', 'Kelas E', 'Kelas F'];
 
 /**
- * Returns the nearest upcoming scheduled classes ordered chronologically from `now`
- * across Senin–Jumat (wrapping to next week's Senin if weekend or past Friday classes).
+ * Generates conflict-free recommended schedule slots (Senin–Jumat) for a selected
+ * non-department / MKU course so students can pick a valid slot in 1 click without clashing
+ * with the packaged Departemen Statistika ITS schedule.
  */
+export function findRecommendedSlotsForCourse(
+  course: MasterCourse,
+  allBlocks: DerivedScheduleBlock[],
+  maxOptions = 6
+): RecommendedScheduleSlot[] {
+  const durationMinutes = course.sks <= 2 ? 100 : course.sks === 3 ? 150 : 180;
+  const others = allBlocks.filter(
+    (b) => !(b.source === 'custom' && b.courseId === course.id)
+  );
+
+  const loadByDay: Record<DayOfWeek, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  for (const b of others) {
+    loadByDay[b.day] = (loadByDay[b.day] ?? 0) + 1;
+  }
+
+  const orderedDays = ([1, 2, 3, 4, 5] as DayOfWeek[]).sort(
+    (a, b) => loadByDay[a] - loadByDay[b] || a - b
+  );
+
+  const seed = course.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const options: RecommendedScheduleSlot[] = [];
+
+  for (const day of orderedDays) {
+    for (let sIdx = 0; sIdx < STANDARD_MKU_STARTS.length; sIdx++) {
+      if (options.length >= maxOptions) break;
+      const startMin = STANDARD_MKU_STARTS[sIdx];
+      const endMin = startMin + durationMinutes;
+      if (endMin > 18 * 60 + 30) continue;
+
+      // Avoid Friday midday prayer window (11:30–13:00)
+      if (day === 5 && Math.max(startMin, 11 * 60 + 30) < Math.min(endMin, 13 * 60)) {
+        continue;
+      }
+
+      const check = validateCustomScheduleCandidate(
+        course.id,
+        { day, startTime: minutesToTime(startMin), endTime: minutesToTime(endMin) },
+        allBlocks
+      );
+      if (!check.valid) continue;
+
+      options.push({
+        id: `slot-${course.id}-${day}-${startMin}`,
+        classLabel: CLASS_LABELS[options.length] ?? `Kelas ${options.length + 1}`,
+        day,
+        startTime: minutesToTime(startMin),
+        endTime: minutesToTime(endMin),
+        room: MKU_ROOMS[(seed + day + sIdx) % MKU_ROOMS.length],
+        dayLoadCount: loadByDay[day],
+      });
+    }
+    if (options.length >= maxOptions) break;
+  }
+
+  return options;
+}
+
 export function getUpcomingSchedules(
   blocks: DerivedScheduleBlock[],
   now = new Date(),
@@ -656,7 +678,7 @@ export function getUpcomingSchedules(
 ): DerivedScheduleBlock[] {
   if (blocks.length === 0) return [];
 
-  const jsDay = now.getDay(); // 0=Sun..6=Sat
+  const jsDay = now.getDay();
   const currentDay = jsDay >= 1 && jsDay <= 5 ? jsDay : 1;
   const currentMin = jsDay >= 1 && jsDay <= 5 ? now.getHours() * 60 + now.getMinutes() : 0;
 

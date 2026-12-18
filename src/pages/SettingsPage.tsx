@@ -78,14 +78,14 @@ export const SettingsPage: React.FC = () => {
     <div className="space-y-6">
       {/* ==================== PAGE HEADER ==================== */}
       <div>
-        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-[#181B18] text-[#A2CA56]">
+        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-[#1D4ED8] text-white">
           <SettingsIcon className="w-3.5 h-3.5" />
           Pengaturan Akademik Mahasiswa
         </span>
-        <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#181B18] mt-2">
+        <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0F1F3D] mt-2">
           Settings
         </h1>
-        <p className="text-sm text-[#5E685C] mt-0.5">
+        <p className="text-sm text-[#475B7D] mt-0.5">
           Atur nama mahasiswa, semester aktif, IPS semester sebelumnya untuk menentukan batas SKS,
           serta tahun akademik.
         </p>
@@ -98,7 +98,7 @@ export const SettingsPage: React.FC = () => {
             <div>
               <label
                 htmlFor="settings-name"
-                className="block text-xs font-extrabold uppercase tracking-wider text-[#5E685C] mb-2"
+                className="block text-xs font-extrabold uppercase tracking-wider text-[#475B7D] mb-2"
               >
                 Nama Mahasiswa
               </label>
@@ -109,7 +109,7 @@ export const SettingsPage: React.FC = () => {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Masukkan nama lengkap Anda"
-                className="w-full px-4 py-3 rounded-2xl bg-[#F5F9EE] border-2 border-[#E0EAD0] text-sm font-bold text-[#181B18] focus:outline-none focus:border-[#A2CA56] focus:bg-white"
+                className="w-full px-4 py-3 rounded-2xl bg-[#FAF7F0] border-2 border-[#E7E0D2] text-sm font-bold text-[#0F1F3D] focus:outline-none focus:border-[#1D4ED8] focus:bg-white"
               />
             </div>
 
@@ -117,7 +117,7 @@ export const SettingsPage: React.FC = () => {
               <div>
                 <label
                   htmlFor="settings-semester"
-                  className="block text-xs font-extrabold uppercase tracking-wider text-[#5E685C] mb-2"
+                  className="block text-xs font-extrabold uppercase tracking-wider text-[#475B7D] mb-2"
                 >
                   Semester Aktif ({getSemesterParity(activeSemester)})
                 </label>
@@ -136,7 +136,7 @@ export const SettingsPage: React.FC = () => {
                       setAcademicYear('2025/2026 Genap');
                     }
                   }}
-                  className="w-full px-4 py-3 rounded-2xl bg-[#F5F9EE] border-2 border-[#E0EAD0] text-sm font-bold text-[#181B18] focus:outline-none focus:border-[#A2CA56] focus:bg-white"
+                  className="w-full px-4 py-3 rounded-2xl bg-[#FAF7F0] border-2 border-[#E7E0D2] text-sm font-bold text-[#0F1F3D] focus:outline-none focus:border-[#1D4ED8] focus:bg-white"
                 >
                   {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
                     <option key={sem} value={sem}>
@@ -149,7 +149,7 @@ export const SettingsPage: React.FC = () => {
               <div>
                 <label
                   htmlFor="settings-year"
-                  className="block text-xs font-extrabold uppercase tracking-wider text-[#5E685C] mb-2"
+                  className="block text-xs font-extrabold uppercase tracking-wider text-[#475B7D] mb-2"
                 >
                   Tahun Akademik
                 </label>
@@ -157,7 +157,7 @@ export const SettingsPage: React.FC = () => {
                   id="settings-year"
                   value={academicYear}
                   onChange={(e) => setAcademicYear(e.target.value as AcademicYearId)}
-                  className="w-full px-4 py-3 rounded-2xl bg-[#F5F9EE] border-2 border-[#E0EAD0] text-sm font-bold text-[#181B18] focus:outline-none focus:border-[#A2CA56] focus:bg-white"
+                  className="w-full px-4 py-3 rounded-2xl bg-[#FAF7F0] border-2 border-[#E7E0D2] text-sm font-bold text-[#0F1F3D] focus:outline-none focus:border-[#1D4ED8] focus:bg-white"
                 >
                   {ACADEMIC_YEARS.map((y) => (
                     <option key={y.id} value={y.id}>
@@ -169,15 +169,15 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             {/* IPS Semester Sebelumnya (BUKAN IPK!) */}
-            <div className="rounded-[22px] bg-[#181B18] text-white p-5 space-y-3">
+            <div className="rounded-[22px] bg-[#0F1F3D] text-white p-5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor="settings-ips"
-                  className="text-xs font-extrabold uppercase tracking-wider text-white/80"
+                  className="text-xs font-extrabold uppercase tracking-wider text-[#BFDBFE]"
                 >
                   IPS Semester Sebelumnya (0,00 – 4,00)
                 </label>
-                <span className="text-[11px] font-extrabold px-3 py-1 rounded-full bg-[#A2CA56] text-[#181B18]">
+                <span className="text-[11px] font-extrabold px-3 py-1 rounded-full bg-[#1D4ED8] text-white">
                   Maksimal: {previewMaxSks} SKS
                 </span>
               </div>
@@ -192,19 +192,19 @@ export const SettingsPage: React.FC = () => {
                   required
                   value={ipsInput}
                   onChange={(e) => setIpsInput(e.target.value)}
-                  className="sm:w-44 px-4 py-3 rounded-2xl bg-white text-[#181B18] font-display text-xl font-extrabold focus:outline-none ring-2 ring-[#A2CA56]"
+                  className="sm:w-44 px-4 py-3 rounded-2xl bg-white text-[#0F1F3D] font-display text-xl font-extrabold focus:outline-none ring-2 ring-[#60A5FA]"
                 />
-                <p className="text-xs text-white/70 leading-relaxed">
+                <p className="text-xs text-[#BFDBFE]/85 leading-relaxed">
                   Batas SKS dihitung berdasarkan <strong className="text-white">IPS semester lalu</strong>{' '}
                   (bukan IPK). Pratinjau saat ini: IPS{' '}
-                  <strong className="text-[#A2CA56]">{formatIpsId(parsedIps)}</strong> → kuota{' '}
-                  <strong className="text-[#A2CA56]">{previewMaxSks} SKS</strong>.
+                  <strong className="text-[#93C5FD]">{formatIpsId(parsedIps)}</strong> → kuota{' '}
+                  <strong className="text-[#93C5FD]">{previewMaxSks} SKS</strong>.
                 </p>
               </div>
 
               {willExceedLimit && (
-                <div className="rounded-xl bg-[#3D1515] border border-[#E84B4B] px-3.5 py-2.5 text-xs text-[#FFD6D6] flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-[#FF6B6B] shrink-0 mt-0.5" />
+                <div className="rounded-xl bg-[#451319] border border-[#EF4444] px-3.5 py-2.5 text-xs text-[#FECACA] flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-[#F87171] shrink-0 mt-0.5" />
                   <span>
                     Perhatian: KRS Anda saat ini berisi {krsStatus.totalSks} SKS. Jika disimpan,
                     tombol Submit KRS akan terkunci hingga Anda mengurangi mata kuliah menjadi ≤{' '}
@@ -218,7 +218,7 @@ export const SettingsPage: React.FC = () => {
               <button
                 type="button"
                 onClick={resetToDefault}
-                className="inline-flex items-center gap-1.5 px-4 py-3 rounded-full bg-[#F5F9EE] border border-[#DCE8CC] text-[#4B534A] text-xs font-bold hover:border-[#181B18] transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-3 rounded-full bg-[#FAF7F0] border border-[#E2DACE] text-[#33496E] text-xs font-bold hover:border-[#0F1F3D] transition cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Reset Default
@@ -226,7 +226,7 @@ export const SettingsPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#A2CA56] text-[#181B18] text-xs font-extrabold hover:bg-[#93BC46] transition cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#1D4ED8] text-white text-xs font-extrabold hover:bg-[#1E40AF] transition cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 Simpan Pengaturan
@@ -237,9 +237,9 @@ export const SettingsPage: React.FC = () => {
 
         {/* ==================== RIGHT (5 cols): IPS SKS TABLE & OFFICIAL ITS REFERENCES ==================== */}
         <div className="lg:col-span-5 space-y-6">
-          {/* Aturan Batas SKS */}
-          <section className="flat-card p-5 space-y-3">
-            <h2 className="font-display text-base font-extrabold text-[#181B18]">
+          {/* Aturan Batas SKS (Cream Card) */}
+          <section className="flat-card-cream p-5 space-y-3">
+            <h2 className="font-display text-base font-extrabold text-[#0F1F3D]">
               Tabel Batas SKS Berdasarkan IPS
             </h2>
             <div className="space-y-2">
@@ -250,8 +250,8 @@ export const SettingsPage: React.FC = () => {
                     key={rule.id}
                     className={`rounded-2xl px-4 py-2.5 flex items-center justify-between text-xs font-bold ${
                       isActive
-                        ? 'bg-[#A2CA56] text-[#181B18]'
-                        : 'bg-[#F5F9EE] text-[#4B534A]'
+                        ? 'bg-[#1D4ED8] text-white'
+                        : 'bg-white text-[#33496E] border border-[#E9E3D7]'
                     }`}
                   >
                     <span className="inline-flex items-center gap-2">
@@ -267,12 +267,12 @@ export const SettingsPage: React.FC = () => {
 
           {/* Official ITS Links */}
           <section className="flat-card p-5 space-y-3">
-            <h2 className="font-display text-base font-extrabold text-[#181B18]">
+            <h2 className="font-display text-base font-extrabold text-[#0F1F3D]">
               Sumber Database Resmi ITS
             </h2>
-            <p className="text-xs text-[#6C766A]">
-              Data kurikulum, dosen pengampu, dan jadwal kuliah bersifat read-only dari sumber resmi
-              Departemen Statistika FSAD ITS.
+            <p className="text-xs text-[#5F7396]">
+              Data kurikulum, dosen pengampu, dan jadwal paket resmi bersumber dari Departemen
+              Statistika FSAD ITS.
             </p>
             <div className="space-y-2">
               {[
@@ -294,10 +294,10 @@ export const SettingsPage: React.FC = () => {
                   href={item.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-[#F5F9EE] hover:bg-[#E7F3CE] text-xs font-bold text-[#181B18] transition"
+                  className="flex items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-[#EBF2FF] hover:bg-[#DCE8FF] text-xs font-bold text-[#0F1F3D] transition"
                 >
                   <span className="truncate">{item.label}</span>
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-[#557420]" />
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-[#1D4ED8]" />
                 </a>
               ))}
             </div>
@@ -309,23 +309,23 @@ export const SettingsPage: React.FC = () => {
       <section className="flat-card p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-base font-extrabold text-[#181B18] flex items-center gap-2">
-              <Users className="w-4 h-4 text-[#557420]" />
+            <h2 className="font-display text-base font-extrabold text-[#0F1F3D] flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#1D4ED8]" />
               Referensi Direktori Dosen Departemen Statistika ITS ({ITS_LECTURERS.length} Dosen)
             </h2>
-            <p className="text-xs text-[#6C766A] mt-0.5">
-              Hanya-baca (read-only). Penugasan dosen per mata kuliah diatur otomatis dari jadwal
-              resmi departemen.
+            <p className="text-xs text-[#5F7396] mt-0.5">
+              Hanya-baca (read-only). Penugasan dosen per mata kuliah mengikuti jadwal resmi
+              departemen.
             </p>
           </div>
           <div className="relative sm:w-72">
-            <Search className="w-3.5 h-3.5 text-[#7C867A] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-[#627494] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={lecturerQuery}
               onChange={(e) => setLecturerQuery(e.target.value)}
               placeholder="Cari nama dosen atau lab..."
-              className="w-full pl-9 pr-4 py-2 rounded-full bg-[#F5F9EE] border border-[#E0EAD0] text-xs font-semibold focus:outline-none focus:border-[#A2CA56]"
+              className="w-full pl-9 pr-4 py-2 rounded-full bg-[#FAF7F0] border border-[#E5DFD2] text-xs font-semibold text-[#0F1F3D] focus:outline-none focus:border-[#1D4ED8] focus:bg-white"
             />
           </div>
         </div>
@@ -334,20 +334,20 @@ export const SettingsPage: React.FC = () => {
           {filteredLecturers.map((l) => (
             <div
               key={l.id}
-              className="rounded-2xl bg-[#F7FBF0] border border-[#E4EED5] p-3.5 flex items-center gap-3"
+              className="rounded-2xl bg-[#FAF7F0] border border-[#E7E0D2] p-3.5 flex items-center gap-3"
             >
-              <span className="w-10 h-10 rounded-full bg-[#181B18] text-[#A2CA56] font-display text-xs font-extrabold flex items-center justify-center shrink-0">
+              <span className="w-10 h-10 rounded-full bg-[#1D4ED8] text-white font-display text-xs font-extrabold flex items-center justify-center shrink-0">
                 {l.code}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-xs font-extrabold text-[#181B18] truncate">{l.name}</p>
-                <p className="text-[10px] font-semibold text-[#6C766A] truncate">{l.lab}</p>
+                <p className="text-xs font-extrabold text-[#0F1F3D] truncate">{l.name}</p>
+                <p className="text-[10px] font-semibold text-[#5F7396] truncate">{l.lab}</p>
               </div>
               <a
                 href={l.profileUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="p-1.5 rounded-full bg-white text-[#181B18] hover:bg-[#A2CA56] transition shrink-0"
+                className="p-1.5 rounded-full bg-white text-[#1D4ED8] border border-[#D4E2F7] hover:bg-[#1D4ED8] hover:text-white transition shrink-0"
                 title={`Profil ${l.name}`}
               >
                 <ExternalLink className="w-3 h-3" />
@@ -356,7 +356,7 @@ export const SettingsPage: React.FC = () => {
           ))}
         </div>
         {!lecturerQuery && (
-          <p className="text-[11px] font-semibold text-[#6C766A] text-center">
+          <p className="text-[11px] font-semibold text-[#5F7396] text-center">
             Menampilkan 12 dari {ITS_LECTURERS.length} dosen resmi ITS — ketik di kotak pencarian
             untuk melihat seluruh dosen.
           </p>

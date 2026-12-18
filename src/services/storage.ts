@@ -3,8 +3,8 @@ import { MASTER_COURSE_MAP } from '../data/itsCurriculum';
 import type {
   AcademicYearId,
   CourseCompletionStatus,
+  CustomCourseSchedule,
   KrsPlannerState,
-  ScheduleSlotOverride,
 } from '../types/planner';
 import {
   SELECTABLE_KRS_COURSES,
@@ -23,21 +23,21 @@ const VALID_STATUSES = new Set<CourseCompletionStatus>([
 
 /**
  * Default initial state: Semester 3 (Ganjil) S1 Sains Data ITS (2026/2027 Gasal)
- * - Prior Semester 1 & 2 courses default to 'Lulus' (editable in Simulasi Riwayat Kelulusan)
- * - Official Semester 3 courses pre-selected (21 SKS <= 24 SKS for IPS 3.65)
+ * - Prior Semester 1 & 2 courses default to 'Lulus'
+ * - Official Semester 3 packaged courses pre-selected (21 SKS <= 24 SKS for IPS 3.65)
  */
 export function createDefaultState(): KrsPlannerState {
   const defaultSelected = [
-    'SD234301', // Matematika Diskrit (3) — Prasyarat: Kalkulus II
-    'SD234302', // Teori Statistika II (3) — Prasyarat: Teori Statistika I
+    'SD234301', // Matematika Diskrit (3)
+    'SD234302', // Teori Statistika II (3)
     'SD234303', // Data Warehouse (4)
-    'SD234304', // Teknik Sampling dan Data Wrangling (4) — Prasyarat: Statistika Dasar
+    'SD234304', // Teknik Sampling dan Data Wrangling (4)
     'SD234305', // Pengantar Struktur Data dan Algoritma (3)
-    'SD234306', // Pemodelan Statistika (4) — Prasyarat: Statistika Dasar
+    'SD234306', // Pemodelan Statistika (4)
   ]; // Total = 21 SKS
 
   return {
-    version: 3,
+    version: 4,
     profile: {
       name: 'Mahasiswa Sains Data ITS',
       activeSemester: 3,
@@ -45,7 +45,7 @@ export function createDefaultState(): KrsPlannerState {
       academicYear: '2026/2027 Gasal',
     },
     courseStatuses: buildDefaultCourseStatuses(3),
-    scheduleOverrides: {},
+    customSchedules: {},
     selectedCourseIds: defaultSelected,
     submittedCourseIds: defaultSelected,
     submittedAt: new Date().toISOString(),
@@ -87,12 +87,13 @@ function hydrateState(parsed: Partial<KrsPlannerState>): KrsPlannerState {
     }
   }
 
-  const safeOverrides: Record<string, ScheduleSlotOverride> = {};
-  if (parsed.scheduleOverrides && typeof parsed.scheduleOverrides === 'object') {
-    for (const [k, v] of Object.entries(parsed.scheduleOverrides)) {
+  const safeCustom: Record<string, CustomCourseSchedule> = {};
+  if (parsed.customSchedules && typeof parsed.customSchedules === 'object') {
+    for (const [k, v] of Object.entries(parsed.customSchedules)) {
       if (
         v &&
         typeof v === 'object' &&
+        typeof v.courseId === 'string' &&
         typeof v.day === 'number' &&
         v.day >= 1 &&
         v.day <= 5 &&
@@ -100,19 +101,20 @@ function hydrateState(parsed: Partial<KrsPlannerState>): KrsPlannerState {
         typeof v.endTime === 'string' &&
         typeof v.room === 'string'
       ) {
-        safeOverrides[k] = {
+        safeCustom[k] = {
+          courseId: v.courseId,
           day: v.day,
           startTime: v.startTime,
           endTime: v.endTime,
           room: v.room,
-          classLabel: typeof v.classLabel === 'string' ? v.classLabel : 'Jadwal Alternatif',
+          classLabel: typeof v.classLabel === 'string' ? v.classLabel : 'Kelas Pilihan',
         };
       }
     }
   }
 
   return {
-    version: 3,
+    version: 4,
     profile: {
       name:
         typeof parsed.profile?.name === 'string' && parsed.profile.name.trim()
@@ -125,7 +127,7 @@ function hydrateState(parsed: Partial<KrsPlannerState>): KrsPlannerState {
       academicYear,
     },
     courseStatuses: mergedStatuses,
-    scheduleOverrides: safeOverrides,
+    customSchedules: safeCustom,
     selectedCourseIds: sanitizeIds(parsed.selectedCourseIds, fallback.selectedCourseIds),
     submittedCourseIds: sanitizeIds(parsed.submittedCourseIds, fallback.submittedCourseIds),
     submittedAt: typeof parsed.submittedAt === 'string' ? parsed.submittedAt : null,

@@ -2,14 +2,14 @@
 
 **SaDa KRS — Academic & KRS Planner Khusus Mahasiswa S1 Sains Data ITS (Kurikulum 2023–2028)**
 
-Aplikasi web minimalis bergaya modern flat pastel (*matcha green + charcoal + soft mint-cream*) untuk membantu mahasiswa **S1 Sains Data, Departemen Statistika, FSAD ITS** menyusun KRS, memvalidasi batas SKS dari IPS semester sebelumnya, melihat dosen pengampu resmi, dan memantau jadwal kuliah Senin–Jumat secara otomatis.
+Aplikasi web minimalis dengan identitas visual **Royal Blue / Biru Laut, Putih Bersih, dan Krem Lembut** serta logo grafik untuk membantu mahasiswa **S1 Sains Data, Departemen Statistika, FSAD ITS** menyusun KRS, memvalidasi batas SKS dari IPS semester sebelumnya, mengecek syarat paritas & prasyarat mata kuliah, serta mengelola jadwal kuliah Senin–Jumat.
 
 ## 4 Menu Utama
 
-1. **Dashboard** — Ringkasan IPS semester lalu, batas maksimal SKS, total SKS yang dipilih, status KRS, ringkasan sesi Senin–Jumat, jadwal kuliah terdekat, komposisi SKS, dan tabel aturan batas SKS.
-2. **KRS / Pilih Matkul** — Pemilihan mata kuliah resmi Kurikulum 2023–2028 (Semester 1–8 & 11 MK Pilihan), kalkulasi SKS otomatis, validasi batas SKS dari IPS (menolak penambahan & mengunci tombol Submit jika melebihi batas), serta informasi dosen & jadwal otomatis (read-only).
-3. **Jadwal Kuliah** — Tampilan **Senin–Jumat** (grid mingguan & timeline harian) yang terisi otomatis dari pilihan KRS berdasarkan database jadwal resmi Departemen Statistika ITS + deteksi bentrok otomatis berbasis graf interval. Mata kuliah tanpa jadwal resmi ditampilkan jujur sebagai *"Jadwal belum tersedia"*.
-4. **Settings** — Pengaturan **Nama Mahasiswa**, **Semester Aktif (1–8)**, **IPS Semester Sebelumnya (0,00–4,00)**, dan **Tahun Akademik** (`2026/2027 Gasal`, `2025/2026 Genap`, `2025/2026 Gasal`), plus referensi direktori 38 dosen resmi ITS (read-only).
+1. **Dashboard** — Ringkasan IPS semester lalu, batas maksimal SKS, total SKS terpilih, status KRS, ringkasan sesi Senin–Jumat, jadwal kuliah terdekat, komposisi SKS, dan tabel aturan batas SKS.
+2. **KRS / Pilih Matkul** — Pemilihan mata kuliah resmi Kurikulum 2023–2028 (Semester 1–8 & 11 MK Pilihan), kalkulasi SKS otomatis, validasi batas SKS dari IPS, validasi **Paritas Semester (Ganjil/Genap & Akselerasi)**, validasi **Prasyarat Ketat** dengan panel simulasi riwayat kelulusan MK, serta informasi dosen pengampu resmi (*"Dosen akan diumumkan menyusul"* jika belum tercantum).
+3. **Jadwal Kuliah** — Paket jadwal resmi Departemen Statistika ITS yang sudah sinkron & terpaket (Senin–Jumat & Timeline Harian), disertai bagian **Mata Kuliah Terpilih — Pilih & Atur Jadwal** khusus MKU / luar departemen (seperti *Kalkulus II*, *Pancasila*, *Bahasa Inggris*, *Teknopreneur*) dengan validasi ketat agar tidak bentrok dengan jadwal paket departemen.
+4. **Settings** — Pengaturan **Nama Mahasiswa**, **Semester Aktif (1–8)**, **IPS Semester Sebelumnya (0,00–4,00)**, dan **Tahun Akademik** (`2026/2027 Gasal`, `2025/2026 Genap`, `2025/2026 Gasal`), plus referensi direktori 38 dosen resmi Departemen Statistika ITS.
 
 ## Aturan Batas SKS Berdasarkan IPS Semester Sebelumnya
 
