@@ -6,6 +6,7 @@ import type {
   KrsPlannerState,
   MasterCourse,
   ScheduleConflict,
+  ScheduleSlotOverride,
   SemesterParity,
   StudentProfile,
 } from '../types/planner';
@@ -14,8 +15,10 @@ import {
   clampIps,
   deriveScheduleFromKrs,
   detectScheduleConflicts,
+  getDayLabel,
   getMaxSksFromIps,
   getSemesterParity,
+  makeScheduleOverrideKey,
   validateAddCourse,
   validateKrsSubmission,
 } from '../utils/academicLogic';
@@ -45,6 +48,10 @@ interface PlannerContextValue {
   // Course Completion Status (Simulasi Kelulusan MK Sebelumnya untuk Validasi Prasyarat)
   setCourseStatus: (courseId: string, status: CourseCompletionStatus) => void;
   resetCourseStatusesForSemester: (semester?: number) => void;
+
+  // Schedule Alternative Overrides (Conflict Resolution)
+  applyScheduleAlternative: (baseBlockId: string, override: ScheduleSlotOverride) => void;
+  resetScheduleAlternative: (baseBlockId: string) => void;
 
   // KRS Operations (strict parity + strict prerequisites + strict IPS-based SKS limit)
   toggleCourseSelection: (courseId: string) => { ok: boolean; error?: string };
@@ -107,8 +114,13 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
   );
 
   const { blocks: scheduleBlocks, unscheduledCourses } = useMemo(
-    () => deriveScheduleFromKrs(state.selectedCourseIds, state.profile.academicYear),
-    [state.selectedCourseIds, state.profile.academicYear]
+    () =>
+      deriveScheduleFromKrs(
+        state.selectedCourseIds,
+        state.profile.academicYear,
+        state.scheduleOverrides
+      ),
+    [state.selectedCourseIds, state.profile.academicYear, state.scheduleOverrides]
   );
 
   const conflicts = useMemo(
@@ -170,6 +182,34 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
       courseStatuses: buildDefaultCourseStatuses(targetSem),
     }));
     pushToast(`Riwayat kelulusan disesuaikan untuk Semester ${targetSem}`, 'info');
+  };
+
+  const applyScheduleAlternative = (baseBlockId: string, override: ScheduleSlotOverride) => {
+    const key = makeScheduleOverrideKey(state.profile.academicYear, baseBlockId);
+    setState((prev) => ({
+      ...prev,
+      scheduleOverrides: {
+        ...prev.scheduleOverrides,
+        [key]: override,
+      },
+    }));
+    pushToast(
+      `Jadwal dipindah ke ${override.classLabel}: ${getDayLabel(override.day)}, ${override.startTime}–${override.endTime} (${override.room})`,
+      'success'
+    );
+  };
+
+  const resetScheduleAlternative = (baseBlockId: string) => {
+    const key = makeScheduleOverrideKey(state.profile.academicYear, baseBlockId);
+    setState((prev) => {
+      const next = { ...prev.scheduleOverrides };
+      delete next[key];
+      return {
+        ...prev,
+        scheduleOverrides: next,
+      };
+    });
+    pushToast('Jadwal dikembalikan ke slot asli', 'info');
   };
 
   const toggleCourseSelection = (courseId: string): { ok: boolean; error?: string } => {
@@ -266,6 +306,8 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updateProfile,
         setCourseStatus,
         resetCourseStatusesForSemester,
+        applyScheduleAlternative,
+        resetScheduleAlternative,
         toggleCourseSelection,
         removeCourseSelection,
         clearSelection,

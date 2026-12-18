@@ -76,6 +76,7 @@ export interface CourseOffering {
 
 export interface DerivedScheduleBlock {
   id: string;
+  baseBlockId: string;
   courseId: string;
   courseCode: string;
   courseName: string;
@@ -88,6 +89,28 @@ export interface DerivedScheduleBlock {
   room: string;
   sessionType: 'Kuliah' | 'Praktikum';
   note?: string;
+  isAlternative?: boolean;
+  classLabel?: string;
+}
+
+export interface ScheduleSlotOverride {
+  day: DayOfWeek;
+  startTime: string;
+  endTime: string;
+  room: string;
+  classLabel: string;
+}
+
+export interface AlternativeScheduleOption {
+  id: string;
+  classLabel: string;
+  day: DayOfWeek;
+  startTime: string;
+  endTime: string;
+  room: string;
+  sessionType: 'Kuliah' | 'Praktikum';
+  lecturers: string[];
+  dayLoadCount: number;
 }
 
 export interface ScheduleConflict {
@@ -114,6 +137,8 @@ export interface KrsPlannerState {
   profile: StudentProfile;
   /** Simulated / recorded completion status of prior curriculum courses (for strict prerequisite validation) */
   courseStatuses: Record<string, CourseCompletionStatus>;
+  /** Selected conflict-free alternative schedule overrides keyed by `${academicYear}::${baseBlockId}` */
+  scheduleOverrides: Record<string, ScheduleSlotOverride>;
   selectedCourseIds: string[];
   submittedCourseIds: string[];
   submittedAt: string | null;

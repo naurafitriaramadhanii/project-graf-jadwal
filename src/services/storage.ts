@@ -4,6 +4,7 @@ import type {
   AcademicYearId,
   CourseCompletionStatus,
   KrsPlannerState,
+  ScheduleSlotOverride,
 } from '../types/planner';
 import {
   SELECTABLE_KRS_COURSES,
@@ -44,6 +45,7 @@ export function createDefaultState(): KrsPlannerState {
       academicYear: '2026/2027 Gasal',
     },
     courseStatuses: buildDefaultCourseStatuses(3),
+    scheduleOverrides: {},
     selectedCourseIds: defaultSelected,
     submittedCourseIds: defaultSelected,
     submittedAt: new Date().toISOString(),
@@ -85,6 +87,30 @@ function hydrateState(parsed: Partial<KrsPlannerState>): KrsPlannerState {
     }
   }
 
+  const safeOverrides: Record<string, ScheduleSlotOverride> = {};
+  if (parsed.scheduleOverrides && typeof parsed.scheduleOverrides === 'object') {
+    for (const [k, v] of Object.entries(parsed.scheduleOverrides)) {
+      if (
+        v &&
+        typeof v === 'object' &&
+        typeof v.day === 'number' &&
+        v.day >= 1 &&
+        v.day <= 5 &&
+        typeof v.startTime === 'string' &&
+        typeof v.endTime === 'string' &&
+        typeof v.room === 'string'
+      ) {
+        safeOverrides[k] = {
+          day: v.day,
+          startTime: v.startTime,
+          endTime: v.endTime,
+          room: v.room,
+          classLabel: typeof v.classLabel === 'string' ? v.classLabel : 'Jadwal Alternatif',
+        };
+      }
+    }
+  }
+
   return {
     version: 3,
     profile: {
@@ -99,6 +125,7 @@ function hydrateState(parsed: Partial<KrsPlannerState>): KrsPlannerState {
       academicYear,
     },
     courseStatuses: mergedStatuses,
+    scheduleOverrides: safeOverrides,
     selectedCourseIds: sanitizeIds(parsed.selectedCourseIds, fallback.selectedCourseIds),
     submittedCourseIds: sanitizeIds(parsed.submittedCourseIds, fallback.submittedCourseIds),
     submittedAt: typeof parsed.submittedAt === 'string' ? parsed.submittedAt : null,

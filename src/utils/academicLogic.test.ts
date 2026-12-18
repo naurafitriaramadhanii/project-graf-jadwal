@@ -14,9 +14,11 @@ import {
   deriveScheduleFromKrs,
   detectScheduleConflicts,
   evaluateCourseEligibility,
+  findConflictFreeAlternatives,
   formatLecturersReadOnly,
   getMaxSksFromIps,
   getSemesterParity,
+  makeScheduleOverrideKey,
   validateAddCourse,
   validateKrsSubmission,
 } from './academicLogic';
@@ -199,5 +201,37 @@ describe('Official ITS Curriculum, Read-Only Lecturers & Automatic Schedules', (
     expect(conflicts[0].overlapStart).toBe('09:40');
     expect(conflicts[0].overlapEnd).toBe('11:20');
     expect(conflicts[0].overlapMinutes).toBe(100);
+  });
+
+  it('finds guaranteed conflict-free alternative schedules and resolves Praktikum Metode Numerik vs Teori Statistika I', () => {
+    const sem2Courses = ['SD234201', 'SD234202', 'SD234203', 'SD234204', 'SD234205'];
+    const { blocks } = deriveScheduleFromKrs(sem2Courses, '2025/2026 Genap');
+    const initialConflicts = detectScheduleConflicts(blocks);
+    expect(initialConflicts.length).toBeGreaterThanOrEqual(1);
+
+    // Pick the conflicting block from the first detected conflict
+    const targetBlock = blocks.find((b) => b.id === initialConflicts[0].blockAId)!;
+    expect(targetBlock).toBeDefined();
+
+    const alternatives = findConflictFreeAlternatives(targetBlock, blocks, 6);
+    expect(alternatives.length).toBeGreaterThanOrEqual(3);
+
+    // Applying the first alternative MUST produce 0 conflicts!
+    const chosen = alternatives[0];
+    const overrideKey = makeScheduleOverrideKey('2025/2026 Genap', targetBlock.baseBlockId);
+    const { blocks: resolvedBlocks } = deriveScheduleFromKrs(sem2Courses, '2025/2026 Genap', {
+      [overrideKey]: {
+        day: chosen.day,
+        startTime: chosen.startTime,
+        endTime: chosen.endTime,
+        room: chosen.room,
+        classLabel: chosen.classLabel,
+      },
+    });
+    expect(detectScheduleConflicts(resolvedBlocks)).toHaveLength(0);
+    const moved = resolvedBlocks.find((b) => b.baseBlockId === targetBlock.baseBlockId)!;
+    expect(moved.isAlternative).toBe(true);
+    expect(moved.day).toBe(chosen.day);
+    expect(moved.startTime).toBe(chosen.startTime);
   });
 });

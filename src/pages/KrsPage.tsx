@@ -677,7 +677,7 @@ export const KrsPage: React.FC = () => {
                           <User className="w-3.5 h-3.5 text-[#557420] shrink-0 mt-0.5" />
                           <div className="min-w-0">
                             <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A8478]">
-                              Dosen Pengampu (Otomatis)
+                              Dosen Pengampu
                             </p>
                             <p
                               className={`text-xs font-bold leading-snug mt-0.5 ${

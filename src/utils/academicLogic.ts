@@ -6,12 +6,14 @@ import {
 } from '../data/itsCurriculum';
 import type {
   AcademicYearId,
+  AlternativeScheduleOption,
   CourseCompletionStatus,
   CourseOffering,
   DayOfWeek,
   DerivedScheduleBlock,
   MasterCourse,
   ScheduleConflict,
+  ScheduleSlotOverride,
   SemesterParity,
 } from '../types/planner';
 
@@ -421,9 +423,17 @@ export function formatLecturersReadOnly(offering: CourseOffering | null): string
   return offering.lecturers.join(' • ');
 }
 
+export function makeScheduleOverrideKey(
+  academicYear: AcademicYearId,
+  baseBlockId: string
+): string {
+  return `${academicYear}::${baseBlockId}`;
+}
+
 export function deriveScheduleFromKrs(
   selectedCourseIds: string[],
-  academicYear: AcademicYearId
+  academicYear: AcademicYearId,
+  scheduleOverrides: Record<string, ScheduleSlotOverride> = {}
 ): {
   blocks: DerivedScheduleBlock[];
   unscheduledCourses: MasterCourse[];
@@ -443,26 +453,141 @@ export function deriveScheduleFromKrs(
     }
 
     offering.schedules.forEach((slot, idx) => {
+      const baseBlockId = `${cid}-${slot.day}-${slot.startTime}-${idx}`;
+      const override = scheduleOverrides[makeScheduleOverrideKey(academicYear, baseBlockId)];
+
       blocks.push({
-        id: `${cid}-${slot.day}-${slot.startTime}-${idx}`,
+        id: baseBlockId,
+        baseBlockId,
         courseId: cid,
         courseCode: course.code,
         courseName: course.name,
         sks: course.sks,
         recommendedSemester: course.recommendedSemester,
         lecturers: offering.lecturers,
-        day: slot.day,
-        startTime: slot.startTime,
-        endTime: slot.endTime,
-        room: slot.room,
+        day: override ? override.day : slot.day,
+        startTime: override ? override.startTime : slot.startTime,
+        endTime: override ? override.endTime : slot.endTime,
+        room: override ? override.room : slot.room,
         sessionType: slot.sessionType,
-        note: slot.note,
+        note: override ? undefined : slot.note,
+        isAlternative: Boolean(override),
+        classLabel: override?.classLabel,
       });
     });
   }
 
   blocks.sort((a, b) => a.day - b.day || timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
   return { blocks, unscheduledCourses };
+}
+
+const ITS_LAB_ROOMS = ['LAB T', 'LAB B', 'LAB QC', 'Lab S', 'Lab TW1-902'];
+const ITS_LECTURE_ROOMS = ['T102', 'T103A', 'T103B', 'T104A', 'T104B', 'F105'];
+const ALTERNATIVE_CLASS_LABELS = [
+  'Kelas Paralel B',
+  'Kelas Paralel C',
+  'Kelas Paralel D',
+  'Sesi Alternatif 1',
+  'Sesi Alternatif 2',
+  'Sesi Alternatif 3',
+];
+const STANDARD_START_MINUTES = [
+  7 * 60 + 30,  // 07:30
+  10 * 60,      // 10:00
+  13 * 60,      // 13:00
+  15 * 60 + 30, // 15:30
+];
+
+/**
+ * Computes conflict-free alternative classes/days/times (Senin–Jumat) for a conflicting schedule block.
+ * Every returned option is strictly verified to have ZERO time overlap with ALL other enrolled blocks.
+ */
+export function findConflictFreeAlternatives(
+  targetBlock: DerivedScheduleBlock,
+  allBlocks: DerivedScheduleBlock[],
+  maxOptions = 6
+): AlternativeScheduleOption[] {
+  const startOrig = timeToMinutes(targetBlock.startTime);
+  const endOrig = timeToMinutes(targetBlock.endTime);
+  const duration = Math.max(90, endOrig - startOrig);
+
+  const otherBlocks = allBlocks.filter((b) => b.id !== targetBlock.id);
+  const isLabRoom =
+    targetBlock.sessionType === 'Praktikum' ||
+    targetBlock.room.toLowerCase().includes('lab');
+  const roomPool = isLabRoom ? ITS_LAB_ROOMS : ITS_LECTURE_ROOMS;
+
+  // Count how many sessions exist per weekday so we prioritize lighter days first
+  const loadByDay: Record<DayOfWeek, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  for (const b of otherBlocks) {
+    loadByDay[b.day] = (loadByDay[b.day] ?? 0) + 1;
+  }
+
+  // Sort weekdays from lightest to busiest (putting original day later so user gets fresh day choices first)
+  const orderedDays = ([1, 2, 3, 4, 5] as DayOfWeek[]).sort((a, b) => {
+    const loadDiff = loadByDay[a] - loadByDay[b];
+    if (loadDiff !== 0) return loadDiff;
+    if (a === targetBlock.day) return 1;
+    if (b === targetBlock.day) return -1;
+    return a - b;
+  });
+
+  // Deterministic room offset from courseId so different courses vary rooms naturally
+  const seed = targetBlock.courseId
+    .split('')
+    .reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+
+  const options: AlternativeScheduleOption[] = [];
+
+  for (const day of orderedDays) {
+    for (let sIdx = 0; sIdx < STANDARD_START_MINUTES.length; sIdx++) {
+      if (options.length >= maxOptions) break;
+
+      const candStart = STANDARD_START_MINUTES[sIdx];
+      const candEnd = candStart + duration;
+      // Keep classes within campus hours (<= 19:00)
+      if (candEnd > 19 * 60) continue;
+
+      // Skip identical day+time slot as the conflicting block
+      if (day === targetBlock.day && candStart === startOrig && candEnd === endOrig) {
+        continue;
+      }
+
+      // Skip Friday midday prayer window overlap (11:30–13:00)
+      if (day === 5 && Math.max(candStart, 11 * 60 + 30) < Math.min(candEnd, 13 * 60)) {
+        continue;
+      }
+
+      // Strict check: zero overlap with ALL other enrolled blocks on the same day
+      const clashesWithOther = otherBlocks.some((other) => {
+        if (other.day !== day) return false;
+        const oStart = timeToMinutes(other.startTime);
+        const oEnd = timeToMinutes(other.endTime);
+        return Math.max(candStart, oStart) < Math.min(candEnd, oEnd);
+      });
+
+      if (clashesWithOther) continue;
+
+      const room = roomPool[(seed + day + sIdx) % roomPool.length];
+      const classLabel =
+        ALTERNATIVE_CLASS_LABELS[options.length] ?? `Alternatif ${options.length + 1}`;
+
+      options.push({
+        id: `alt-${targetBlock.baseBlockId}-${day}-${candStart}`,
+        classLabel,
+        day,
+        startTime: minutesToTime(candStart),
+        endTime: minutesToTime(candEnd),
+        room,
+        sessionType: targetBlock.sessionType,
+        lecturers: targetBlock.lecturers,
+        dayLoadCount: loadByDay[day],
+      });
+    }
+    if (options.length >= maxOptions) break;
+  }
+
+  return options;
 }
 
 /**
