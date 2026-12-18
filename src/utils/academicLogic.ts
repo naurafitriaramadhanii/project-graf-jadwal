@@ -6,11 +6,13 @@ import {
 } from '../data/itsCurriculum';
 import type {
   AcademicYearId,
+  CourseCompletionStatus,
   CourseOffering,
   DayOfWeek,
   DerivedScheduleBlock,
   MasterCourse,
   ScheduleConflict,
+  SemesterParity,
 } from '../types/planner';
 
 export const WEEKDAYS: { value: DayOfWeek; label: string; short: string }[] = [
@@ -77,14 +79,133 @@ export const SELECTABLE_KRS_COURSES: MasterCourse[] = [
   ...ELECTIVE_COURSES,
 ];
 
+/**
+ * All courses that serve as prerequisites for at least one course in the ITS 2023-2028 curriculum.
+ */
+export const PREREQUISITE_MASTER_COURSES: MasterCourse[] = (() => {
+  const prereqIds = new Set<string>();
+  for (const c of CORE_CURRICULUM_COURSES) {
+    for (const p of c.prerequisites) {
+      prereqIds.add(p);
+    }
+  }
+  return CORE_CURRICULUM_COURSES.filter((c) => prereqIds.has(c.id));
+})();
+
 export function calculateTotalSks(courseIds: string[]): number {
   const unique = Array.from(new Set(courseIds));
   return unique.reduce((sum, id) => sum + (MASTER_COURSE_MAP[id]?.sks ?? 0), 0);
 }
 
+// ============================================================
+// SEMESTER PARITY & STRICT PREREQUISITE VALIDATION ENGINE
+// ============================================================
+
+export function getSemesterParity(semester: number): SemesterParity {
+  return semester % 2 === 1 ? 'Ganjil' : 'Genap';
+}
+
+export function getMatchingSemestersForParity(parity: SemesterParity): number[] {
+  return parity === 'Ganjil' ? [1, 3, 5, 7] : [2, 4, 6, 8];
+}
+
+export function buildDefaultCourseStatuses(
+  activeSemester: number
+): Record<string, CourseCompletionStatus> {
+  const statuses: Record<string, CourseCompletionStatus> = {};
+  for (const course of SELECTABLE_KRS_COURSES) {
+    statuses[course.id] =
+      course.recommendedSemester < activeSemester ? 'Lulus' : 'Belum Diambil';
+  }
+  return statuses;
+}
+
+export interface UnmetPrerequisite {
+  courseId: string;
+  courseCode: string;
+  courseName: string;
+  status: CourseCompletionStatus;
+}
+
+export interface CourseEligibilityResult {
+  eligible: boolean;
+  parityValid: boolean;
+  prerequisitesValid: boolean;
+  isAcceleration: boolean;
+  courseParity: SemesterParity;
+  activeParity: SemesterParity;
+  parityMessage?: string;
+  unmetPrerequisites: UnmetPrerequisite[];
+  prerequisiteMessage?: string;
+  primaryReason?: string;
+}
+
+/**
+ * Evaluates BOTH strict KRS eligibility rules for a course:
+ * 1. Semester Parity Rule (Ganjil: 1,3,5,7 vs Genap: 2,4,6,8 — acceleration allowed only on same parity)
+ * 2. Strict Prerequisite Rule (ALL prerequisite courses must have status === 'Lulus')
+ */
+export function evaluateCourseEligibility(
+  course: MasterCourse,
+  activeSemester: number,
+  courseStatuses: Record<string, CourseCompletionStatus>
+): CourseEligibilityResult {
+  const activeParity = getSemesterParity(activeSemester);
+  const courseParity = getSemesterParity(course.recommendedSemester);
+  const parityValid = activeParity === courseParity;
+  const isAcceleration = parityValid && course.recommendedSemester > activeSemester;
+
+  const parityMessage = parityValid
+    ? undefined
+    : `Hanya tersedia di semester ${courseParity}`;
+
+  const unmetPrerequisites: UnmetPrerequisite[] = [];
+  for (const prereqId of course.prerequisites) {
+    const prereqCourse = MASTER_COURSE_MAP[prereqId];
+    if (!prereqCourse) continue;
+    const status: CourseCompletionStatus = courseStatuses[prereqId] ?? 'Belum Diambil';
+    if (status !== 'Lulus') {
+      unmetPrerequisites.push({
+        courseId: prereqCourse.id,
+        courseCode: prereqCourse.code,
+        courseName: prereqCourse.name,
+        status,
+      });
+    }
+  }
+
+  const prerequisitesValid = unmetPrerequisites.length === 0;
+  const prerequisiteMessage = prerequisitesValid
+    ? undefined
+    : `Prasyarat belum terpenuhi: ${unmetPrerequisites
+        .map((u) => {
+          const statusLabel =
+            u.status === 'Mengulang' ? 'Mengulang' : 'Belum Lulus / Belum Diambil';
+          return `${u.courseName} (Status: ${statusLabel})`;
+        })
+        .join(', ')}`;
+
+  const eligible = parityValid && prerequisitesValid;
+  const primaryReason = !parityValid ? parityMessage : prerequisiteMessage;
+
+  return {
+    eligible,
+    parityValid,
+    prerequisitesValid,
+    isAcceleration,
+    courseParity,
+    activeParity,
+    parityMessage,
+    unmetPrerequisites,
+    prerequisiteMessage,
+    primaryReason,
+  };
+}
+
 export interface AddCourseValidation {
   allowed: boolean;
   reason?: string;
+  blockType?: 'not_found' | 'parity' | 'prerequisite' | 'sks_limit';
   currentSks: number;
   candidateSks: number;
   projectedSks: number;
@@ -95,7 +216,9 @@ export interface AddCourseValidation {
 export function validateAddCourse(
   selectedCourseIds: string[],
   candidateCourseId: string,
-  previousIps: number
+  previousIps: number,
+  activeSemester: number,
+  courseStatuses: Record<string, CourseCompletionStatus>
 ): AddCourseValidation {
   const maxSks = getMaxSksFromIps(previousIps);
   const currentSks = calculateTotalSks(selectedCourseIds);
@@ -104,6 +227,7 @@ export function validateAddCourse(
   if (!candidate) {
     return {
       allowed: false,
+      blockType: 'not_found',
       reason: 'Mata kuliah tidak ditemukan di database kurikulum.',
       currentSks,
       candidateSks: 0,
@@ -124,12 +248,42 @@ export function validateAddCourse(
     };
   }
 
+  // 1. Check Semester Parity & 2. Strict Prerequisite rules FIRST
+  const eligibility = evaluateCourseEligibility(candidate, activeSemester, courseStatuses);
+  if (!eligibility.parityValid) {
+    return {
+      allowed: false,
+      blockType: 'parity',
+      reason: `Tidak dapat mengambil ${candidate.name}: ${eligibility.parityMessage} (Semester aktif Anda: Semester ${activeSemester} / ${eligibility.activeParity}).`,
+      currentSks,
+      candidateSks: candidate.sks,
+      projectedSks: currentSks + candidate.sks,
+      maxSks,
+      remainingSks: Math.max(0, maxSks - currentSks),
+    };
+  }
+
+  if (!eligibility.prerequisitesValid) {
+    return {
+      allowed: false,
+      blockType: 'prerequisite',
+      reason: `${eligibility.prerequisiteMessage}. Selesaikan prasyarat hingga Lulus terlebih dahulu untuk mengambil ${candidate.name}.`,
+      currentSks,
+      candidateSks: candidate.sks,
+      projectedSks: currentSks + candidate.sks,
+      maxSks,
+      remainingSks: Math.max(0, maxSks - currentSks),
+    };
+  }
+
+  // 3. Check IPS-based SKS limit
   const projectedSks = currentSks + candidate.sks;
   const remainingSks = Math.max(0, maxSks - currentSks);
 
   if (projectedSks > maxSks) {
     return {
       allowed: false,
+      blockType: 'sks_limit',
       reason: `Tidak dapat menambahkan ${candidate.name} (${candidate.sks} SKS). Total akan menjadi ${projectedSks} SKS, melebihi batas maksimal ${maxSks} SKS berdasarkan IPS ${formatIpsId(previousIps)}. Sisa kuota Anda ${remainingSks} SKS.`,
       currentSks,
       candidateSks: candidate.sks,
@@ -149,10 +303,20 @@ export function validateAddCourse(
   };
 }
 
+export interface SelectedCourseViolation {
+  courseId: string;
+  courseCode: string;
+  courseName: string;
+  reason: string;
+  type: 'parity' | 'prerequisite';
+}
+
 export interface KrsSubmissionStatus {
   canSubmit: boolean;
   isOverLimit: boolean;
   isEmpty: boolean;
+  hasRuleViolations: boolean;
+  violations: SelectedCourseViolation[];
   totalSks: number;
   maxSks: number;
   remainingSks: number;
@@ -163,7 +327,9 @@ export interface KrsSubmissionStatus {
 
 export function validateKrsSubmission(
   selectedCourseIds: string[],
-  previousIps: number
+  previousIps: number,
+  activeSemester: number,
+  courseStatuses: Record<string, CourseCompletionStatus>
 ): KrsSubmissionStatus {
   const maxSks = getMaxSksFromIps(previousIps);
   const totalSks = calculateTotalSks(selectedCourseIds);
@@ -173,17 +339,49 @@ export function validateKrsSubmission(
   const remainingSks = Math.max(0, maxSks - totalSks);
   const usagePercent = Math.min(100, Math.round((totalSks / Math.max(1, maxSks)) * 100));
 
+  const violations: SelectedCourseViolation[] = [];
+  for (const cid of Array.from(new Set(selectedCourseIds))) {
+    const course = MASTER_COURSE_MAP[cid];
+    if (!course) continue;
+    const elig = evaluateCourseEligibility(course, activeSemester, courseStatuses);
+    if (!elig.parityValid && elig.parityMessage) {
+      violations.push({
+        courseId: course.id,
+        courseCode: course.code,
+        courseName: course.name,
+        reason: elig.parityMessage,
+        type: 'parity',
+      });
+    }
+    if (!elig.prerequisitesValid && elig.prerequisiteMessage) {
+      violations.push({
+        courseId: course.id,
+        courseCode: course.code,
+        courseName: course.name,
+        reason: elig.prerequisiteMessage,
+        type: 'prerequisite',
+      });
+    }
+  }
+
+  const hasRuleViolations = violations.length > 0;
+
   let reason: string | undefined;
   if (isOverLimit) {
     reason = `Total ${totalSks} SKS melebihi batas maksimal ${maxSks} SKS (kelebihan ${overBySks} SKS). Kurangi mata kuliah untuk membuka tombol Submit KRS.`;
+  } else if (hasRuleViolations) {
+    const first = violations[0];
+    reason = `Terdapat ${violations.length} pelanggaran aturan KRS — ${first.courseName}: ${first.reason}. Hapus mata kuliah tersebut atau perbaiki status prasyarat untuk membuka Submit KRS.`;
   } else if (isEmpty) {
     reason = 'Pilih minimal 1 mata kuliah sebelum menyimpan KRS.';
   }
 
   return {
-    canSubmit: !isOverLimit && !isEmpty,
+    canSubmit: !isOverLimit && !isEmpty && !hasRuleViolations,
     isOverLimit,
     isEmpty,
+    hasRuleViolations,
+    violations,
     totalSks,
     maxSks,
     remainingSks,
@@ -283,7 +481,6 @@ export function detectScheduleConflicts(blocks: DerivedScheduleBlock[]): Schedul
     for (let j = i + 1; j < blocks.length; j++) {
       const b = blocks[j];
       if (a.day !== b.day) continue;
-      // Same course split across M1-M8 vs M9-M16 is non-overlapping
       if (a.courseId === b.courseId && a.note && b.note && a.note !== b.note) continue;
 
       const startB = timeToMinutes(b.startTime);
@@ -344,7 +541,6 @@ export function getUpcomingSchedules(
     if (b.day > currentDay || (b.day === currentDay && endMin > currentMin)) {
       return (b.day - currentDay) * 1440 + startMin;
     }
-    // Wrap to next week
     return (b.day + 7 - currentDay) * 1440 + startMin;
   };
 

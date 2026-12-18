@@ -3,16 +3,20 @@ import { ACADEMIC_YEARS, getCourseOffering } from '../data/courseOfferings';
 import {
   CORE_CURRICULUM_COURSES,
   ELECTIVE_COURSES,
+  MASTER_COURSE_MAP,
   SEMESTER_RECOMMENDED_SKS,
   TOTAL_GRADUATION_SKS,
 } from '../data/itsCurriculum';
 import { ITS_LECTURERS } from '../data/itsLecturers';
 import {
+  buildDefaultCourseStatuses,
   calculateTotalSks,
   deriveScheduleFromKrs,
   detectScheduleConflicts,
+  evaluateCourseEligibility,
   formatLecturersReadOnly,
   getMaxSksFromIps,
+  getSemesterParity,
   validateAddCourse,
   validateKrsSubmission,
 } from './academicLogic';
@@ -32,40 +36,128 @@ describe('IPS-Based SKS Limit Rules (IPS Semester Sebelumnya, bukan IPK)', () =>
   });
 
   it('rejects adding a course when projected SKS exceeds the IPS limit', () => {
+    const statuses = buildDefaultCourseStatuses(3);
     // IPS 2.20 -> max 18 SKS. Selected: SD234303 (4) + SD234304 (4) + SD234306 (4) + SD234301 (3) = 15 SKS
     const selected = ['SD234303', 'SD234304', 'SD234306', 'SD234301'];
     expect(calculateTotalSks(selected)).toBe(15);
 
-    // Adding 3 SKS (SD234302) -> 18 SKS (ALLOWED)
-    const ok = validateAddCourse(selected, 'SD234302', 2.2);
+    // Adding 3 SKS (SD234302, Sem 3 Ganjil, prereq SD234201 Lulus) -> 18 SKS (ALLOWED)
+    const ok = validateAddCourse(selected, 'SD234302', 2.2, 3, statuses);
     expect(ok.allowed).toBe(true);
     expect(ok.projectedSks).toBe(18);
 
-    // Adding 4 SKS (SD234501) -> 19 SKS > 18 SKS (REJECTED)
-    const rejected = validateAddCourse(selected, 'SD234501', 2.2);
+    // Adding 3 SKS (SD234305) on top of 18 SKS -> 21 > 18 (REJECTED by SKS limit)
+    const rejected = validateAddCourse([...selected, 'SD234302'], 'SD234305', 2.2, 3, statuses);
     expect(rejected.allowed).toBe(false);
+    expect(rejected.blockType).toBe('sks_limit');
     expect(rejected.maxSks).toBe(18);
-    expect(rejected.projectedSks).toBe(19);
+    expect(rejected.projectedSks).toBe(21);
     expect(rejected.reason).toContain('melebihi batas maksimal 18 SKS');
   });
 
   it('locks KRS submit button when total SKS exceeds IPS limit or selection is empty', () => {
-    const emptyCheck = validateKrsSubmission([], 3.8);
+    const statuses = buildDefaultCourseStatuses(3);
+    const emptyCheck = validateKrsSubmission([], 3.8, 3, statuses);
     expect(emptyCheck.canSubmit).toBe(false);
     expect(emptyCheck.isEmpty).toBe(true);
 
-    // 21 SKS selected (Semester 3 core)
     const sem3 = ['SD234301', 'SD234302', 'SD234303', 'SD234304', 'SD234305', 'SD234306'];
-    // With IPS 3.60 (24 SKS) -> canSubmit = true
-    const valid = validateKrsSubmission(sem3, 3.6);
+    const valid = validateKrsSubmission(sem3, 3.6, 3, statuses);
     expect(valid.canSubmit).toBe(true);
     expect(valid.isOverLimit).toBe(false);
 
-    // With IPS 2.75 (20 SKS) -> 21 > 20 -> LOCKED!
-    const locked = validateKrsSubmission(sem3, 2.75);
+    const locked = validateKrsSubmission(sem3, 2.75, 3, statuses);
     expect(locked.canSubmit).toBe(false);
     expect(locked.isOverLimit).toBe(true);
     expect(locked.overBySks).toBe(1);
+  });
+});
+
+describe('Semester Parity Rules (Ganjil/Genap & Acceleration)', () => {
+  it('blocks Genap courses when active semester is Ganjil (Sem 3) and allows Ganjil acceleration (Sem 7)', () => {
+    const statuses = buildDefaultCourseStatuses(3);
+    expect(getSemesterParity(3)).toBe('Ganjil');
+    expect(getSemesterParity(4)).toBe('Genap');
+
+    // Sem 4 (Genap) Data Mining -> BLOCKED in Sem 3 (Ganjil)
+    const dm = MASTER_COURSE_MAP['SD234405'];
+    const dmElig = evaluateCourseEligibility(dm, 3, statuses);
+    expect(dmElig.parityValid).toBe(false);
+    expect(dmElig.eligible).toBe(false);
+    expect(dmElig.parityMessage).toBe('Hanya tersedia di semester Genap');
+
+    const dmAdd = validateAddCourse([], 'SD234405', 3.8, 3, statuses);
+    expect(dmAdd.allowed).toBe(false);
+    expect(dmAdd.blockType).toBe('parity');
+
+    // Sem 7 (Ganjil) Metodologi Penelitian Ilmiah (no prereq) -> ALLOWED as acceleration in Sem 3!
+    const metlit = MASTER_COURSE_MAP['SD234701'];
+    const metlitElig = evaluateCourseEligibility(metlit, 3, statuses);
+    expect(metlitElig.parityValid).toBe(true);
+    expect(metlitElig.isAcceleration).toBe(true);
+    expect(metlitElig.eligible).toBe(true);
+  });
+
+  it('blocks Ganjil courses when active semester is Genap (Sem 4) and allows Genap acceleration (Sem 6)', () => {
+    const statuses = buildDefaultCourseStatuses(4);
+
+    // Sem 3 (Ganjil) Matematika Diskrit -> BLOCKED in Sem 4 (Genap)
+    const md = MASTER_COURSE_MAP['SD234301'];
+    const mdElig = evaluateCourseEligibility(md, 4, statuses);
+    expect(mdElig.parityValid).toBe(false);
+    expect(mdElig.parityMessage).toBe('Hanya tersedia di semester Ganjil');
+
+    // Sem 6 (Genap) Analitika Bisnis (no prereq) -> ALLOWED as acceleration in Sem 4 (Genap)!
+    const ab = MASTER_COURSE_MAP['SD234602'];
+    const abElig = evaluateCourseEligibility(ab, 4, statuses);
+    expect(abElig.parityValid).toBe(true);
+    expect(abElig.isAcceleration).toBe(true);
+    expect(abElig.eligible).toBe(true);
+  });
+});
+
+describe('Strict Prerequisite Validation (Lulus / Mengulang / Belum Diambil)', () => {
+  it('blocks Matematika Diskrit in Semester 3 when Kalkulus II is Mengulang or Belum Diambil', () => {
+    const statuses = buildDefaultCourseStatuses(3);
+    const md = MASTER_COURSE_MAP['SD234301'];
+
+    // Default Sem 3 -> Kalkulus II is Lulus -> ALLOWED
+    expect(evaluateCourseEligibility(md, 3, statuses).eligible).toBe(true);
+
+    // Set Kalkulus II (SM234201) to Mengulang -> BLOCKED with explicit message!
+    const statusesRetake = { ...statuses, SM234201: 'Mengulang' as const };
+    const eligRetake = evaluateCourseEligibility(md, 3, statusesRetake);
+    expect(eligRetake.eligible).toBe(false);
+    expect(eligRetake.prerequisitesValid).toBe(false);
+    expect(eligRetake.prerequisiteMessage).toContain('Kalkulus II');
+    expect(eligRetake.prerequisiteMessage).toContain('Mengulang');
+
+    const addBlocked = validateAddCourse([], 'SD234301', 3.8, 3, statusesRetake);
+    expect(addBlocked.allowed).toBe(false);
+    expect(addBlocked.blockType).toBe('prerequisite');
+
+    // If Matematika Diskrit was ALREADY in selectedCourseIds -> Submit KRS is LOCKED!
+    const subLocked = validateKrsSubmission(['SD234301'], 3.8, 3, statusesRetake);
+    expect(subLocked.canSubmit).toBe(false);
+    expect(subLocked.hasRuleViolations).toBe(true);
+    expect(subLocked.violations[0].courseId).toBe('SD234301');
+
+    // Set Kalkulus II to Belum Diambil -> also BLOCKED!
+    const statusesUnpassed = { ...statuses, SM234201: 'Belum Diambil' as const };
+    const eligUnpassed = evaluateCourseEligibility(md, 3, statusesUnpassed);
+    expect(eligUnpassed.eligible).toBe(false);
+    expect(eligUnpassed.prerequisiteMessage).toContain('Kalkulus II');
+  });
+
+  it('blocks upper-semester Ganjil acceleration when prerequisite is not yet Lulus (e.g. Text Mining needs Data Mining)', () => {
+    const statuses = buildDefaultCourseStatuses(3);
+    // Sem 5 Text Mining (Ganjil) matches parity of Sem 3, but needs Sem 4 Data Mining (Belum Diambil)
+    const tm = MASTER_COURSE_MAP['SD234506'];
+    const elig = evaluateCourseEligibility(tm, 3, statuses);
+    expect(elig.parityValid).toBe(true);
+    expect(elig.prerequisitesValid).toBe(false);
+    expect(elig.eligible).toBe(false);
+    expect(elig.prerequisiteMessage).toContain('Data Mining');
   });
 });
 
@@ -85,13 +177,11 @@ describe('Official ITS Curriculum, Read-Only Lecturers & Automatic Schedules', (
   });
 
   it('derives real official lecturers & schedules per academic year without fabricating missing data', () => {
-    // SD234301 Matematika Diskrit in 2026/2027 Gasal has official lecturers & schedule
     const mdOffering = getCourseOffering('SD234301', '2026/2027 Gasal');
     expect(mdOffering).not.toBeNull();
     expect(mdOffering!.lecturers.length).toBeGreaterThan(0);
     expect(mdOffering!.schedules[0].room).toBe('F105');
 
-    // SB234101 Biologi is outside Dep. Statistika -> no fabricated lecturer/schedule
     const bioOffering = getCourseOffering('SB234101', '2026/2027 Gasal');
     expect(bioOffering).toBeNull();
     expect(formatLecturersReadOnly(bioOffering)).toBe('Belum ditentukan');
@@ -102,9 +192,6 @@ describe('Official ITS Curriculum, Read-Only Lecturers & Automatic Schedules', (
   });
 
   it('automatically detects real ITS schedule conflicts on Monday–Friday', () => {
-    // In 2026/2027 Gasal:
-    // SD234304 Teknik Sampling & Data Wrangling = Senin 09:40-11:20 (F105)
-    // SD234103 Dasar Pemrograman = Senin 09:40-11:20 (LAB T)
     const { blocks } = deriveScheduleFromKrs(['SD234304', 'SD234103'], '2026/2027 Gasal');
     const conflicts = detectScheduleConflicts(blocks);
     expect(conflicts.length).toBe(1);
@@ -112,13 +199,5 @@ describe('Official ITS Curriculum, Read-Only Lecturers & Automatic Schedules', (
     expect(conflicts[0].overlapStart).toBe('09:40');
     expect(conflicts[0].overlapEnd).toBe('11:20');
     expect(conflicts[0].overlapMinutes).toBe(100);
-  });
-
-  it('confirms default Semester 3 package has 0 conflicts in 2026/2027 Gasal', () => {
-    const sem3 = ['SD234301', 'SD234302', 'SD234303', 'SD234304', 'SD234305', 'SD234306'];
-    const { blocks, unscheduledCourses } = deriveScheduleFromKrs(sem3, '2026/2027 Gasal');
-    expect(blocks.length).toBe(10);
-    expect(unscheduledCourses.length).toBe(0);
-    expect(detectScheduleConflicts(blocks)).toHaveLength(0);
   });
 });

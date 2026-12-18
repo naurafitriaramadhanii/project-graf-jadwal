@@ -106,8 +106,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* ==================== ALERT BANNER IF SKS OVER LIMIT OR CONFLICT ==================== */}
-      {(krsStatus.isOverLimit || conflicts.length > 0) && (
+      {/* ==================== ALERT BANNER IF SKS OVER LIMIT, RULE VIOLATION, OR CONFLICT ==================== */}
+      {(krsStatus.isOverLimit || krsStatus.hasRuleViolations || conflicts.length > 0) && (
         <div className="rounded-[24px] bg-[#FFEAEA] border-2 border-[#E84B4B] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
             <span className="w-9 h-9 rounded-full bg-[#E84B4B] text-white flex items-center justify-center shrink-0">
@@ -120,6 +120,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
                   {formatIpsId(state.profile.previousIps)}!
                 </p>
               )}
+              {krsStatus.hasRuleViolations && (
+                <p className="text-xs font-extrabold text-[#9E1A1A]">
+                  {krsStatus.violations.length} mata kuliah di KRS melanggar aturan paritas /
+                  prasyarat ({krsStatus.violations[0].courseName}: {krsStatus.violations[0].reason}
+                  ).
+                </p>
+              )}
               {conflicts.length > 0 && (
                 <p className="text-xs font-bold text-[#A82727]">
                   Terdeteksi {conflicts.length} bentrok jadwal kuliah pada mata kuliah yang dipilih.
@@ -129,10 +136,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
           </div>
           <button
             type="button"
-            onClick={() => onNavigate(krsStatus.isOverLimit ? 'krs' : 'schedule')}
+            onClick={() =>
+              onNavigate(krsStatus.isOverLimit || krsStatus.hasRuleViolations ? 'krs' : 'schedule')
+            }
             className="px-4 py-2 rounded-full bg-[#E84B4B] text-white text-xs font-extrabold hover:bg-[#CC3838] transition shrink-0 self-start sm:self-auto cursor-pointer"
           >
-            {krsStatus.isOverLimit ? 'Sesuaikan KRS' : 'Lihat Bentrok'}
+            {krsStatus.isOverLimit || krsStatus.hasRuleViolations
+              ? 'Sesuaikan KRS'
+              : 'Lihat Bentrok'}
           </button>
         </div>
       )}

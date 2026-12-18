@@ -2,6 +2,10 @@ export type NavPage = 'dashboard' | 'krs' | 'schedule' | 'settings';
 
 export type DayOfWeek = 1 | 2 | 3 | 4 | 5; // 1 = Senin .. 5 = Jumat
 
+export type SemesterParity = 'Ganjil' | 'Genap';
+
+export type CourseCompletionStatus = 'Lulus' | 'Mengulang' | 'Belum Diambil';
+
 export type AcademicYearId =
   | '2026/2027 Gasal'
   | '2025/2026 Genap'
@@ -108,6 +112,8 @@ export interface StudentProfile {
 export interface KrsPlannerState {
   version: number;
   profile: StudentProfile;
+  /** Simulated / recorded completion status of prior curriculum courses (for strict prerequisite validation) */
+  courseStatuses: Record<string, CourseCompletionStatus>;
   selectedCourseIds: string[];
   submittedCourseIds: string[];
   submittedAt: string | null;

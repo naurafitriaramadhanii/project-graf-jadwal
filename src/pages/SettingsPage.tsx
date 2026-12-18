@@ -19,6 +19,7 @@ import {
   clampIps,
   formatIpsId,
   getMaxSksFromIps,
+  getSemesterParity,
 } from '../utils/academicLogic';
 
 export const SettingsPage: React.FC = () => {
@@ -118,17 +119,28 @@ export const SettingsPage: React.FC = () => {
                   htmlFor="settings-semester"
                   className="block text-xs font-extrabold uppercase tracking-wider text-[#5E685C] mb-2"
                 >
-                  Semester Aktif
+                  Semester Aktif ({getSemesterParity(activeSemester)})
                 </label>
                 <select
                   id="settings-semester"
                   value={activeSemester}
-                  onChange={(e) => setActiveSemester(Number(e.target.value))}
+                  onChange={(e) => {
+                    const nextSem = Number(e.target.value);
+                    setActiveSemester(nextSem);
+                    const nextParity = getSemesterParity(nextSem);
+                    const currentYearObj = ACADEMIC_YEARS.find((y) => y.id === academicYear);
+                    const yearIsGanjil = currentYearObj?.parity === 'Gasal';
+                    if (nextParity === 'Ganjil' && !yearIsGanjil) {
+                      setAcademicYear('2026/2027 Gasal');
+                    } else if (nextParity === 'Genap' && yearIsGanjil) {
+                      setAcademicYear('2025/2026 Genap');
+                    }
+                  }}
                   className="w-full px-4 py-3 rounded-2xl bg-[#F5F9EE] border-2 border-[#E0EAD0] text-sm font-bold text-[#181B18] focus:outline-none focus:border-[#A2CA56] focus:bg-white"
                 >
                   {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
                     <option key={sem} value={sem}>
-                      Semester {sem}
+                      Semester {sem} ({getSemesterParity(sem)})
                     </option>
                   ))}
                 </select>

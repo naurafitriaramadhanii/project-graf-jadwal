@@ -1,17 +1,21 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { createDefaultState, krsStorage } from '../services/storage';
 import type {
+  CourseCompletionStatus,
   DerivedScheduleBlock,
   KrsPlannerState,
   MasterCourse,
   ScheduleConflict,
+  SemesterParity,
   StudentProfile,
 } from '../types/planner';
 import {
+  buildDefaultCourseStatuses,
   clampIps,
   deriveScheduleFromKrs,
   detectScheduleConflicts,
   getMaxSksFromIps,
+  getSemesterParity,
   validateAddCourse,
   validateKrsSubmission,
 } from '../utils/academicLogic';
@@ -25,6 +29,7 @@ interface ToastMessage {
 interface PlannerContextValue {
   state: KrsPlannerState;
   maxSks: number;
+  activeParity: SemesterParity;
   krsStatus: ReturnType<typeof validateKrsSubmission>;
   scheduleBlocks: DerivedScheduleBlock[];
   unscheduledCourses: MasterCourse[];
@@ -37,7 +42,11 @@ interface PlannerContextValue {
   // Profile / Settings
   updateProfile: (patch: Partial<StudentProfile>) => void;
 
-  // KRS Operations (strict IPS-based SKS limit enforcement)
+  // Course Completion Status (Simulasi Kelulusan MK Sebelumnya untuk Validasi Prasyarat)
+  setCourseStatus: (courseId: string, status: CourseCompletionStatus) => void;
+  resetCourseStatusesForSemester: (semester?: number) => void;
+
+  // KRS Operations (strict parity + strict prerequisites + strict IPS-based SKS limit)
   toggleCourseSelection: (courseId: string) => { ok: boolean; error?: string };
   removeCourseSelection: (courseId: string) => void;
   clearSelection: () => void;
@@ -64,18 +73,37 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
+    }, 4000);
   };
 
   const dismissToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const maxSks = useMemo(() => getMaxSksFromIps(state.profile.previousIps), [state.profile.previousIps]);
+  const maxSks = useMemo(
+    () => getMaxSksFromIps(state.profile.previousIps),
+    [state.profile.previousIps]
+  );
+
+  const activeParity = useMemo(
+    () => getSemesterParity(state.profile.activeSemester),
+    [state.profile.activeSemester]
+  );
 
   const krsStatus = useMemo(
-    () => validateKrsSubmission(state.selectedCourseIds, state.profile.previousIps),
-    [state.selectedCourseIds, state.profile.previousIps]
+    () =>
+      validateKrsSubmission(
+        state.selectedCourseIds,
+        state.profile.previousIps,
+        state.profile.activeSemester,
+        state.courseStatuses
+      ),
+    [
+      state.selectedCourseIds,
+      state.profile.previousIps,
+      state.profile.activeSemester,
+      state.courseStatuses,
+    ]
   );
 
   const { blocks: scheduleBlocks, unscheduledCourses } = useMemo(
@@ -102,6 +130,15 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
         patch.activeSemester !== undefined
           ? Math.min(8, Math.max(1, Math.round(patch.activeSemester)))
           : prev.profile.activeSemester;
+
+      // Keep courseStatuses intact when editing name/IPS, only refresh defaults if semester changed
+      // AND user hasn't customized higher semesters yet? Even safer: preserve all existing overrides,
+      // and auto-mark newly-earlier semesters Lulus when moving up so switching Sem 3 -> Sem 4 feels natural.
+      let nextStatuses = prev.courseStatuses;
+      if (patch.activeSemester !== undefined && nextSem !== prev.profile.activeSemester) {
+        nextStatuses = buildDefaultCourseStatuses(nextSem);
+      }
+
       return {
         ...prev,
         profile: {
@@ -110,8 +147,29 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
           previousIps: nextIps,
           activeSemester: nextSem,
         },
+        courseStatuses: nextStatuses,
       };
     });
+  };
+
+  const setCourseStatus = (courseId: string, status: CourseCompletionStatus) => {
+    setState((prev) => ({
+      ...prev,
+      courseStatuses: {
+        ...prev.courseStatuses,
+        [courseId]: status,
+      },
+    }));
+    pushToast(`Status mata kuliah diubah menjadi "${status}"`, 'info');
+  };
+
+  const resetCourseStatusesForSemester = (semester?: number) => {
+    const targetSem = semester ?? state.profile.activeSemester;
+    setState((prev) => ({
+      ...prev,
+      courseStatuses: buildDefaultCourseStatuses(targetSem),
+    }));
+    pushToast(`Riwayat kelulusan disesuaikan untuk Semester ${targetSem}`, 'info');
   };
 
   const toggleCourseSelection = (courseId: string): { ok: boolean; error?: string } => {
@@ -128,11 +186,13 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const check = validateAddCourse(
       state.selectedCourseIds,
       courseId,
-      state.profile.previousIps
+      state.profile.previousIps,
+      state.profile.activeSemester,
+      state.courseStatuses
     );
 
     if (!check.allowed) {
-      pushToast(check.reason ?? 'Melebihi batas maksimal SKS!', 'error');
+      pushToast(check.reason ?? 'Mata kuliah tidak memenuhi syarat pengambilan KRS!', 'error');
       return { ok: false, error: check.reason };
     }
 
@@ -161,7 +221,12 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const submitKrs = (): { ok: boolean; error?: string } => {
-    const check = validateKrsSubmission(state.selectedCourseIds, state.profile.previousIps);
+    const check = validateKrsSubmission(
+      state.selectedCourseIds,
+      state.profile.previousIps,
+      state.profile.activeSemester,
+      state.courseStatuses
+    );
     if (!check.canSubmit) {
       pushToast(check.reason ?? 'KRS tidak valid untuk disubmit', 'error');
       return { ok: false, error: check.reason };
@@ -189,6 +254,7 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
       value={{
         state,
         maxSks,
+        activeParity,
         krsStatus,
         scheduleBlocks,
         unscheduledCourses,
@@ -198,6 +264,8 @@ export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ child
         pushToast,
         dismissToast,
         updateProfile,
+        setCourseStatus,
+        resetCourseStatusesForSemester,
         toggleCourseSelection,
         removeCourseSelection,
         clearSelection,

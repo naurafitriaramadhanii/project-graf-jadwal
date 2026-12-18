@@ -90,8 +90,8 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
 
                   {item.id === 'krs' && (
                     <span
-                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                        krsStatus.isOverLimit
+                      className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
+                        krsStatus.isOverLimit || krsStatus.hasRuleViolations
                           ? 'bg-[#E84B4B] text-white'
                           : active
                           ? 'bg-white/15 text-[#A2CA56]'
@@ -220,13 +220,13 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
       {/* ==================== TOAST NOTIFICATIONS ==================== */}
       {toasts.length > 0 && (
         <div
-          className="fixed top-16 lg:top-5 right-4 sm:right-6 z-50 flex flex-col gap-2 max-w-sm"
+          className="fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 lg:left-[calc(50%+140px)] z-50 flex flex-col items-center gap-2 w-[calc(100%-2rem)] max-w-md pointer-events-none"
           aria-live="polite"
         >
           {toasts.map((t) => (
             <div
               key={t.id}
-              className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl border-2 text-xs font-bold shadow-md ${
+              className={`pointer-events-auto w-full flex items-center gap-2.5 px-4 py-3 rounded-2xl border-2 text-xs font-bold shadow-md ${
                 t.tone === 'error'
                   ? 'bg-[#FFEAEA] border-[#E84B4B] text-[#9E1A1A]'
                   : t.tone === 'info'

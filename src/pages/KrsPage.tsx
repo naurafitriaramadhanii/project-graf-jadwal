@@ -1,24 +1,34 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BookCheck,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Lock,
   Plus,
+  RotateCcw,
   Search,
+  Sparkles,
   Trash2,
   User,
 } from 'lucide-react';
 import { getCourseOffering } from '../data/courseOfferings';
 import { MASTER_COURSE_MAP, OFFICIAL_CURRICULUM_LINKS } from '../data/itsCurriculum';
 import { usePlanner } from '../store/plannerStore';
+import type { CourseCompletionStatus } from '../types/planner';
 import {
+  PREREQUISITE_MASTER_COURSES,
   SELECTABLE_KRS_COURSES,
+  evaluateCourseEligibility,
   formatIpsId,
   formatLecturersReadOnly,
   getDayLabel,
+  getMatchingSemestersForParity,
+  getSemesterParity,
   validateAddCourse,
 } from '../utils/academicLogic';
 
@@ -28,9 +38,12 @@ export const KrsPage: React.FC = () => {
   const {
     state,
     maxSks,
+    activeParity,
     krsStatus,
     conflicts,
     hasUnsavedKrsChanges,
+    setCourseStatus,
+    resetCourseStatusesForSemester,
     toggleCourseSelection,
     removeCourseSelection,
     clearSelection,
@@ -40,11 +53,18 @@ export const KrsPage: React.FC = () => {
   const [semesterFilter, setSemesterFilter] = useState<SemesterFilter>(
     state.profile.activeSemester as SemesterFilter
   );
-  const [availabilityFilter, setAvailabilityFilter] = useState<'ALL' | 'AVAILABLE' | 'SELECTED'>(
+  const [availabilityFilter, setAvailabilityFilter] = useState<'ALL' | 'ELIGIBLE' | 'SELECTED'>(
     'ALL'
   );
   const [search, setSearch] = useState('');
   const [rejectionMessage, setRejectionMessage] = useState<string | null>(null);
+  const [simulatorOpen, setSimulatorOpen] = useState(false);
+  const [simulatorScope, setSimulatorScope] = useState<'prereqs' | 'all'>('prereqs');
+
+  const matchingSemesters = useMemo(
+    () => getMatchingSemestersForParity(activeParity),
+    [activeParity]
+  );
 
   const selectedCourses = useMemo(
     () =>
@@ -52,6 +72,28 @@ export const KrsPage: React.FC = () => {
         .map((id) => MASTER_COURSE_MAP[id])
         .filter((c): c is NonNullable<typeof c> => Boolean(c)),
     [state.selectedCourseIds]
+  );
+
+  const violationByCourseId = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const v of krsStatus.violations) {
+      if (!map[v.courseId]) map[v.courseId] = [];
+      map[v.courseId].push(v.reason);
+    }
+    return map;
+  }, [krsStatus.violations]);
+
+  const simulatorCourses = useMemo(() => {
+    if (simulatorScope === 'prereqs') return PREREQUISITE_MASTER_COURSES;
+    return SELECTABLE_KRS_COURSES.filter((c) => c.recommendedSemester <= 7);
+  }, [simulatorScope]);
+
+  const unmetPrereqCount = useMemo(
+    () =>
+      PREREQUISITE_MASTER_COURSES.filter(
+        (c) => (state.courseStatuses[c.id] ?? 'Belum Diambil') !== 'Lulus'
+      ).length,
+    [state.courseStatuses]
   );
 
   const filteredCourses = useMemo(() => {
@@ -65,8 +107,13 @@ export const KrsPage: React.FC = () => {
 
       const offering = getCourseOffering(course.id, state.profile.academicYear);
       const isSelected = state.selectedCourseIds.includes(course.id);
+      const eligibility = evaluateCourseEligibility(
+        course,
+        state.profile.activeSemester,
+        state.courseStatuses
+      );
 
-      if (availabilityFilter === 'AVAILABLE' && (!offering || offering.schedules.length === 0)) {
+      if (availabilityFilter === 'ELIGIBLE' && !eligibility.eligible) {
         return false;
       }
       if (availabilityFilter === 'SELECTED' && !isSelected) {
@@ -86,6 +133,8 @@ export const KrsPage: React.FC = () => {
     availabilityFilter,
     search,
     state.profile.academicYear,
+    state.profile.activeSemester,
+    state.courseStatuses,
     state.selectedCourseIds,
   ]);
 
@@ -110,16 +159,22 @@ export const KrsPage: React.FC = () => {
       {/* ==================== PAGE HEADER ==================== */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-[#A2CA56] text-[#181B18]">
-            Kurikulum S1 Sains Data ITS 2023–2028
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-[#A2CA56] text-[#181B18]">
+              Kurikulum S1 Sains Data ITS 2023–2028
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-[#181B18] text-white">
+              Semester {state.profile.activeSemester} ({activeParity}) • MK Sem{' '}
+              {matchingSemesters.join(', ')}
+            </span>
+          </div>
           <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#181B18] mt-2">
             KRS / Pilih Matkul
           </h1>
           <p className="text-sm text-[#5E685C] mt-0.5">
-            Pilih mata kuliah Semester 1–8 untuk {state.profile.academicYear}. SKS dihitung otomatis
-            dan dibatasi sesuai IPS semester sebelumnya ({formatIpsId(state.profile.previousIps)} →
-            maks {maxSks} SKS).
+            Validasi ketat aktif: paritas semester <strong>{activeParity}</strong> (akselerasi
+            diizinkan pada paritas sama), prasyarat harus <strong>Lulus</strong>, dan batas maksimal{' '}
+            <strong>{maxSks} SKS</strong> dari IPS {formatIpsId(state.profile.previousIps)}.
           </p>
         </div>
 
@@ -134,17 +189,22 @@ export const KrsPage: React.FC = () => {
         </a>
       </div>
 
-      {/* ==================== STICKY SKS QUOTA & SUBMIT CONTROL BAR (TODU DARK) ==================== */}
+      {/* ==================== SKS QUOTA & SUBMIT CONTROL BAR (TODU DARK) ==================== */}
       <section className="flat-card-dark p-5 sm:p-6 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-2 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-bold text-white/70">
-                IPS Lalu: <strong className="text-white">{formatIpsId(state.profile.previousIps)}</strong>
+                IPS Lalu:{' '}
+                <strong className="text-white">{formatIpsId(state.profile.previousIps)}</strong>
               </span>
               <span className="text-white/30">•</span>
               <span className="text-xs font-bold text-white/70">
                 Batas Maksimal: <strong className="text-[#A2CA56]">{maxSks} SKS</strong>
+              </span>
+              <span className="text-white/30">•</span>
+              <span className="text-xs font-bold text-white/70">
+                Paritas: <strong className="text-[#A2CA56]">{activeParity}</strong>
               </span>
               <span className="text-white/30">•</span>
               <span className="text-xs font-bold text-white/70">
@@ -156,7 +216,9 @@ export const KrsPage: React.FC = () => {
               <div className="flex items-baseline gap-1.5 shrink-0">
                 <span
                   className={`font-display text-3xl sm:text-4xl font-extrabold ${
-                    krsStatus.isOverLimit ? 'text-[#FF7878]' : 'text-white'
+                    krsStatus.isOverLimit || krsStatus.hasRuleViolations
+                      ? 'text-[#FF7878]'
+                      : 'text-white'
                   }`}
                 >
                   {krsStatus.totalSks}
@@ -200,6 +262,11 @@ export const KrsPage: React.FC = () => {
                   <Lock className="w-4 h-4" />
                   Submit Terkunci (Over SKS)
                 </>
+              ) : krsStatus.hasRuleViolations ? (
+                <>
+                  <Lock className="w-4 h-4" />
+                  Submit Terkunci (Syarat Tidak Terpenuhi)
+                </>
               ) : krsStatus.isEmpty ? (
                 <>
                   <Lock className="w-4 h-4" />
@@ -220,15 +287,17 @@ export const KrsPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Strict SKS Over-Limit / Rejection Alert */}
-        {(krsStatus.isOverLimit || rejectionMessage) && (
+        {/* Strict SKS Over-Limit / Rule Violation / Rejection Alert */}
+        {(krsStatus.isOverLimit || krsStatus.hasRuleViolations || rejectionMessage) && (
           <div
             role="alert"
             className="rounded-2xl bg-[#3D1515] border border-[#E84B4B] px-4 py-3 flex items-start gap-3 text-xs text-[#FFD6D6]"
           >
             <AlertTriangle className="w-4 h-4 text-[#FF6B6B] shrink-0 mt-0.5" />
             <p className="font-semibold leading-relaxed">
-              {krsStatus.isOverLimit ? krsStatus.reason : rejectionMessage}
+              {krsStatus.isOverLimit || krsStatus.hasRuleViolations
+                ? krsStatus.reason
+                : rejectionMessage}
             </p>
           </div>
         )}
@@ -251,6 +320,130 @@ export const KrsPage: React.FC = () => {
         )}
       </section>
 
+      {/* ==================== SIMULASI STATUS KELULUSAN MK (VALIDASI PRASYARAT) ==================== */}
+      <section className="flat-card overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setSimulatorOpen((v) => !v)}
+          className="w-full px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left hover:bg-[#F7FBF0] transition cursor-pointer"
+          aria-expanded={simulatorOpen}
+        >
+          <div className="flex items-start sm:items-center gap-3">
+            <span className="w-10 h-10 rounded-full bg-[#181B18] text-[#A2CA56] flex items-center justify-center shrink-0">
+              <BookCheck className="w-5 h-5" />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-sm sm:text-base font-extrabold text-[#181B18]">
+                  Simulasi Riwayat Kelulusan MK Sebelumnya (Validasi Prasyarat)
+                </h2>
+                <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#E5F1CD] text-[#354E14]">
+                  {PREREQUISITE_MASTER_COURSES.length - unmetPrereqCount}/
+                  {PREREQUISITE_MASTER_COURSES.length} MK Prasyarat Lulus
+                </span>
+              </div>
+              <p className="text-xs text-[#6C766A] mt-0.5">
+                Ubah status mata kuliah sebelumnya (Lulus / Mengulang / Belum Diambil) — contoh: ubah{' '}
+                <strong>Kalkulus II</strong> menjadi <strong>Mengulang</strong> untuk menguji
+                pemblokiran <strong>Matematika Diskrit</strong>.
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#EEF5E4] text-xs font-extrabold text-[#181B18] shrink-0 self-start sm:self-auto">
+            {simulatorOpen ? 'Tutup Simulasi' : 'Atur Status MK'}
+            {simulatorOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
+
+        {simulatorOpen && (
+          <div className="px-5 pb-5 pt-2 border-t border-[#E6EFD8] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-full bg-[#EEF5E4] p-1 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setSimulatorScope('prereqs')}
+                  className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
+                    simulatorScope === 'prereqs'
+                      ? 'bg-[#181B18] text-white'
+                      : 'text-[#556053] hover:text-[#181B18]'
+                  }`}
+                >
+                  MK Prasyarat ({PREREQUISITE_MASTER_COURSES.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSimulatorScope('all')}
+                  className={`px-3.5 py-1.5 rounded-full transition cursor-pointer ${
+                    simulatorScope === 'all'
+                      ? 'bg-[#181B18] text-white'
+                      : 'text-[#556053] hover:text-[#181B18]'
+                  }`}
+                >
+                  Semua MK Sem 1–7
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => resetCourseStatusesForSemester()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F5F9EE] border border-[#DCE8CC] text-[11px] font-bold text-[#4B534A] hover:border-[#181B18] transition cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Reset Default Sem {state.profile.activeSemester}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-72 overflow-y-auto pr-1">
+              {simulatorCourses.map((c) => {
+                const st: CourseCompletionStatus = state.courseStatuses[c.id] ?? 'Belum Diambil';
+                return (
+                  <div
+                    key={c.id}
+                    className="rounded-2xl bg-[#F7FBF0] border border-[#E2ECD3] px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-extrabold text-[#557420]">
+                        {c.code} • Sem {c.recommendedSemester}
+                      </p>
+                      <p className="text-xs font-extrabold text-[#181B18] truncate">{c.name}</p>
+                    </div>
+
+                    <div
+                      className="inline-flex rounded-full bg-white p-0.5 border border-[#DCE8CC] shrink-0 self-start sm:self-auto"
+                      role="group"
+                      aria-label={`Status kelulusan ${c.name}`}
+                    >
+                      {(['Lulus', 'Mengulang', 'Belum Diambil'] as const).map((option) => {
+                        const active = st === option;
+                        const activeStyle =
+                          option === 'Lulus'
+                            ? 'bg-[#A2CA56] text-[#181B18]'
+                            : option === 'Mengulang'
+                            ? 'bg-[#E84B4B] text-white'
+                            : 'bg-[#181B18] text-white';
+                        return (
+                          <button
+                            key={option}
+                            type="button"
+                            onClick={() => setCourseStatus(c.id, option)}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold transition cursor-pointer ${
+                              active ? activeStyle : 'text-[#6C766A] hover:text-[#181B18]'
+                            }`}
+                          >
+                            {option === 'Belum Diambil' ? 'Belum' : option}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* ==================== SEMESTER 1-8 PILLS & SEARCH ==================== */}
       <section className="space-y-3">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
@@ -265,20 +458,35 @@ export const KrsPage: React.FC = () => {
           >
             Semua (1–8)
           </button>
-          {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
-            <button
-              key={sem}
-              type="button"
-              onClick={() => setSemesterFilter(sem as SemesterFilter)}
-              className={`px-4 py-2 rounded-full text-xs font-extrabold transition shrink-0 cursor-pointer ${
-                semesterFilter === sem
-                  ? 'bg-[#A2CA56] text-[#181B18]'
-                  : 'bg-white border border-[#DCE8CC] text-[#4B534A] hover:border-[#A2CA56]'
-              }`}
-            >
-              Sem {sem}
-            </button>
-          ))}
+          {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => {
+            const semParity = getSemesterParity(sem);
+            const parityMatches = semParity === activeParity;
+            const active = semesterFilter === sem;
+            return (
+              <button
+                key={sem}
+                type="button"
+                onClick={() => setSemesterFilter(sem as SemesterFilter)}
+                className={`inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-xs font-extrabold transition shrink-0 cursor-pointer ${
+                  active
+                    ? parityMatches
+                      ? 'bg-[#A2CA56] text-[#181B18]'
+                      : 'bg-[#181B18] text-[#FF8A8A]'
+                    : parityMatches
+                    ? 'bg-white border border-[#DCE8CC] text-[#181B18] hover:border-[#A2CA56]'
+                    : 'bg-[#F3F6EE] border border-dashed border-[#D3DEC5] text-[#838D81] hover:border-[#9CA89A]'
+                }`}
+                title={
+                  parityMatches
+                    ? `Semester ${sem} (${semParity}) — paritas sesuai`
+                    : `Semester ${sem} (${semParity}) — hanya tersedia di semester ${semParity}`
+                }
+              >
+                {!parityMatches && <Lock className="w-3 h-3 opacity-75" />}
+                <span>Sem {sem}</span>
+              </button>
+            );
+          })}
           <button
             type="button"
             onClick={() => setSemesterFilter('ELECTIVE')}
@@ -308,7 +516,7 @@ export const KrsPage: React.FC = () => {
             {(
               [
                 { id: 'ALL', label: 'Semua' },
-                { id: 'AVAILABLE', label: 'Ada Jadwal' },
+                { id: 'ELIGIBLE', label: 'Memenuhi Syarat' },
                 { id: 'SELECTED', label: `Dipilih (${selectedCourses.length})` },
               ] as const
             ).map((f) => (
@@ -339,7 +547,7 @@ export const KrsPage: React.FC = () => {
                 Tidak ada mata kuliah yang cocok
               </p>
               <p className="text-xs text-[#6C766A] mt-1">
-                Coba pilih filter semester lain atau hapus kata kunci pencarian.
+                Coba pilih filter semester lain atau ubah filter pencarian di atas.
               </p>
             </div>
           ) : (
@@ -349,23 +557,40 @@ export const KrsPage: React.FC = () => {
                 const offering = getCourseOffering(course.id, state.profile.academicYear);
                 const lecturerLabel = formatLecturersReadOnly(offering);
                 const hasSchedule = Boolean(offering && offering.schedules.length > 0);
+                const eligibility = evaluateCourseEligibility(
+                  course,
+                  state.profile.activeSemester,
+                  state.courseStatuses
+                );
                 const addCheck = validateAddCourse(
                   state.selectedCourseIds,
                   course.id,
-                  state.profile.previousIps
+                  state.profile.previousIps,
+                  state.profile.activeSemester,
+                  state.courseStatuses
                 );
-                const wouldExceed = !isSelected && !addCheck.allowed;
+
+                const isLockedByEligibility = !isSelected && !eligibility.eligible;
+                const isSelectedViolation = isSelected && !eligibility.eligible;
+                const wouldExceedSks =
+                  !isSelected && eligibility.eligible && addCheck.blockType === 'sks_limit';
+                const priorStatus = state.courseStatuses[course.id];
 
                 return (
                   <article
                     key={course.id}
                     className={`rounded-[26px] p-5 border-2 flex flex-col justify-between gap-4 transition ${
-                      isSelected
+                      isSelectedViolation
+                        ? 'bg-[#FFF3F3] border-[#E84B4B]'
+                        : isSelected
                         ? 'bg-[#F3FAE6] border-[#A2CA56]'
+                        : isLockedByEligibility
+                        ? 'bg-[#F6F8F3] border-[#DCE4D5]'
                         : 'bg-white border-[#E2ECD3] hover:border-[#C2DA93]'
                     }`}
                   >
                     <div className="space-y-3">
+                      {/* Top Badges */}
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#181B18] text-white">
@@ -374,12 +599,28 @@ export const KrsPage: React.FC = () => {
                           <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#A2CA56] text-[#181B18]">
                             {course.sks} SKS
                           </span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EEF5E4] text-[#4B534A]">
-                            Sem {course.recommendedSemester}
+                          <span
+                            className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                              eligibility.parityValid
+                                ? 'bg-[#EEF5E4] text-[#4B534A]'
+                                : 'bg-[#FFEAEA] text-[#B82828]'
+                            }`}
+                          >
+                            Sem {course.recommendedSemester} ({eligibility.courseParity})
                           </span>
-                          {course.track && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF4DC] text-[#8F6000]">
-                              {course.track === 'Data Scientist' ? 'DS' : 'BI & DA'}
+                          {eligibility.isAcceleration && eligibility.prerequisitesValid && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#181B18] text-[#A2CA56]">
+                              <Sparkles className="w-2.5 h-2.5" /> Akselerasi
+                            </span>
+                          )}
+                          {priorStatus === 'Lulus' && (
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#E5F1CD] text-[#354E14]">
+                              Sudah Lulus
+                            </span>
+                          )}
+                          {priorStatus === 'Mengulang' && (
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#FFE8D6] text-[#B0490C]">
+                              Status: Mengulang
                             </span>
                           )}
                         </div>
@@ -396,19 +637,39 @@ export const KrsPage: React.FC = () => {
                         )}
                       </div>
 
+                      {/* Course Name */}
                       <div>
                         <h3 className="font-display text-base font-extrabold text-[#181B18] leading-snug">
                           {course.name}
                         </h3>
-                        {course.prerequisites.length > 0 && (
-                          <p className="text-[11px] font-semibold text-[#6C766A] mt-1">
-                            Prasyarat:{' '}
+                        {course.prerequisites.length > 0 && eligibility.prerequisitesValid && (
+                          <p className="text-[11px] font-semibold text-[#4B6B1E] mt-1 inline-flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3 shrink-0" />
+                            Prasyarat terpenuhi:{' '}
                             {course.prerequisites
                               .map((pid) => MASTER_COURSE_MAP[pid]?.name ?? pid)
                               .join(', ')}
                           </p>
                         )}
                       </div>
+
+                      {/* STRICT VALIDATION WARNING BADGES (PARITY & PREREQUISITE) */}
+                      {(!eligibility.parityValid || !eligibility.prerequisitesValid) && (
+                        <div className="space-y-1.5">
+                          {!eligibility.parityValid && eligibility.parityMessage && (
+                            <div className="rounded-2xl bg-[#FFF4DC] border border-[#EBC768] px-3 py-2 flex items-start gap-2 text-[11px] font-extrabold text-[#7D5300]">
+                              <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                              <span>{eligibility.parityMessage}</span>
+                            </div>
+                          )}
+                          {!eligibility.prerequisitesValid && eligibility.prerequisiteMessage && (
+                            <div className="rounded-2xl bg-[#FFEAEA] border border-[#F2A6A6] px-3 py-2 flex items-start gap-2 text-[11px] font-extrabold text-[#A81D1D]">
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                              <span>{eligibility.prerequisiteMessage}</span>
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* Read-only Lecturer & Automatic Schedule from DB */}
                       <div className="rounded-2xl bg-white/90 border border-[#E5EED7] p-3 space-y-2 text-xs">
@@ -456,35 +717,64 @@ export const KrsPage: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* Select / Remove Button */}
-                    <button
-                      type="button"
-                      onClick={() => handleToggleCourse(course.id)}
-                      className={`w-full py-2.5 px-4 rounded-full text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                        isSelected
-                          ? 'bg-[#181B18] text-[#A2CA56] hover:bg-[#2C312C]'
-                          : wouldExceed
-                          ? 'bg-[#FFEAEA] text-[#B82828] border border-[#F5B5B5] hover:bg-[#FFDADA]'
-                          : 'bg-[#A2CA56] text-[#181B18] hover:bg-[#93BC46]'
-                      }`}
-                    >
-                      {isSelected ? (
-                        <>
-                          <Check className="w-4 h-4 stroke-[3]" />
-                          Terpilih di KRS (Klik untuk Hapus)
-                        </>
-                      ) : wouldExceed ? (
-                        <>
-                          <Lock className="w-3.5 h-3.5" />
-                          Melebihi Batas {maxSks} SKS
-                        </>
-                      ) : (
-                        <>
-                          <Plus className="w-4 h-4 stroke-[2.5]" />
-                          Pilih Mata Kuliah (+{course.sks} SKS)
-                        </>
-                      )}
-                    </button>
+                    {/* Select / Locked / Remove Button */}
+                    {isSelected ? (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleCourse(course.id)}
+                        className={`w-full py-2.5 px-4 rounded-full text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                          isSelectedViolation
+                            ? 'bg-[#E84B4B] text-white hover:bg-[#CC3838]'
+                            : 'bg-[#181B18] text-[#A2CA56] hover:bg-[#2C312C]'
+                        }`}
+                      >
+                        {isSelectedViolation ? (
+                          <>
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Hapus dari KRS (Syarat Tidak Terpenuhi)
+                          </>
+                        ) : (
+                          <>
+                            <Check className="w-4 h-4 stroke-[3]" />
+                            Terpilih di KRS (Klik untuk Hapus)
+                          </>
+                        )}
+                      </button>
+                    ) : isLockedByEligibility ? (
+                      <button
+                        type="button"
+                        disabled
+                        title={eligibility.primaryReason}
+                        className="w-full py-2.5 px-4 rounded-full text-xs font-extrabold flex items-center justify-center gap-1.5 bg-[#E5EAE0] text-[#7A8478] border border-[#D4DDD0] cursor-not-allowed"
+                      >
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        {!eligibility.parityValid
+                          ? `Hanya Semester ${eligibility.courseParity}`
+                          : 'Prasyarat Belum Terpenuhi'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleCourse(course.id)}
+                        className={`w-full py-2.5 px-4 rounded-full text-xs font-extrabold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                          wouldExceedSks
+                            ? 'bg-[#FFEAEA] text-[#B82828] border border-[#F5B5B5] hover:bg-[#FFDADA]'
+                            : 'bg-[#A2CA56] text-[#181B18] hover:bg-[#93BC46]'
+                        }`}
+                      >
+                        {wouldExceedSks ? (
+                          <>
+                            <Lock className="w-3.5 h-3.5" />
+                            Melebihi Batas {maxSks} SKS
+                          </>
+                        ) : (
+                          <>
+                            <Plus className="w-4 h-4 stroke-[2.5]" />
+                            Pilih Mata Kuliah (+{course.sks} SKS)
+                          </>
+                        )}
+                      </button>
+                    )}
                   </article>
                 );
               })}
@@ -505,12 +795,14 @@ export const KrsPage: React.FC = () => {
             </div>
             <span
               className={`text-xs font-extrabold px-3 py-1 rounded-full ${
-                krsStatus.isOverLimit
+                krsStatus.isOverLimit || krsStatus.hasRuleViolations
                   ? 'bg-[#FFEAEA] text-[#C62828]'
                   : 'bg-[#E5F1CD] text-[#354E14]'
               }`}
             >
-              Sisa {krsStatus.remainingSks} SKS
+              {krsStatus.hasRuleViolations
+                ? `${krsStatus.violations.length} Pelanggaran`
+                : `Sisa ${krsStatus.remainingSks} SKS`}
             </span>
           </div>
 
@@ -524,13 +816,20 @@ export const KrsPage: React.FC = () => {
               {selectedCourses.map((c) => {
                 const offering = getCourseOffering(c.id, state.profile.academicYear);
                 const hasSch = Boolean(offering && offering.schedules.length > 0);
+                const courseViolations = violationByCourseId[c.id];
+                const hasViolation = Boolean(courseViolations && courseViolations.length > 0);
+
                 return (
                   <div
                     key={c.id}
-                    className="rounded-2xl bg-[#F5F9EE] border border-[#E2ECD3] px-3.5 py-2.5 flex items-center justify-between gap-2"
+                    className={`rounded-2xl border px-3.5 py-2.5 flex items-start justify-between gap-2 ${
+                      hasViolation
+                        ? 'bg-[#FFF0F0] border-[#E84B4B]'
+                        : 'bg-[#F5F9EE] border-[#E2ECD3]'
+                    }`}
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-[10px] font-extrabold text-[#557420]">{c.code}</span>
                         <span className="text-[10px] font-bold text-[#6C766A]">• {c.sks} SKS</span>
                         {!hasSch && (
@@ -540,6 +839,11 @@ export const KrsPage: React.FC = () => {
                         )}
                       </div>
                       <p className="text-xs font-bold text-[#181B18] truncate mt-0.5">{c.name}</p>
+                      {hasViolation && courseViolations && (
+                        <p className="text-[10px] font-bold text-[#B82828] mt-1 leading-snug">
+                          ⚠ {courseViolations.join(' • ')}
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
@@ -569,6 +873,11 @@ export const KrsPage: React.FC = () => {
               <>
                 <Lock className="w-3.5 h-3.5" />
                 Terkunci — Kurangi {krsStatus.overBySks} SKS
+              </>
+            ) : krsStatus.hasRuleViolations ? (
+              <>
+                <Lock className="w-3.5 h-3.5" />
+                Terkunci — Perbaiki Syarat MK
               </>
             ) : (
               <>
