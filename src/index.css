@@ -4,25 +4,22 @@
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-display: "Space Grotesk", "Plus Jakarta Sans", ui-sans-serif, sans-serif;
 
-  /* Royal Blue / Sea Blue + Clean White + Soft Cream + Light Blue Palette */
-  --color-canvas: #F8F6F1;
-  --color-cream: #FAF7F0;
-  --color-cream-border: #E8E2D5;
-
+  /* Flat Matcha Green + Obsidian Charcoal + Soft Mint-Cream Palette */
+  --color-canvas: #EEF5E4;
   --color-surface: #FFFFFF;
-  --color-border-soft: #DCE6F7;
+  --color-surface-soft: #F5F9EE;
+  --color-border-soft: #DFEAD0;
 
-  --color-navy: #0F1F3D;
-  --color-navy-soft: #33496E;
-  --color-navy-muted: #5F7396;
+  --color-ink: #181B18;
+  --color-ink-soft: #3E453D;
+  --color-ink-muted: #6C766A;
 
-  --color-royal: #1D4ED8;
-  --color-royal-dark: #1E3A8A;
-  --color-sky-soft: #EBF2FF;
-  --color-sky-tint: #DCE8FF;
-  --color-sky-accent: #93C5FD;
+  --color-matcha: #A2CA56;
+  --color-matcha-dark: #8CB63E;
+  --color-matcha-soft: #E5F1CD;
+  --color-matcha-tint: #F2F8E6;
 
-  --color-coral: #DC2626;
+  --color-coral: #E84B4B;
 }
 
 @layer base {
@@ -32,8 +29,8 @@
   }
 
   body {
-    background-color: #F8F6F1;
-    color: #0F1F3D;
+    background-color: #EEF5E4;
+    color: #181B18;
     min-height: 100vh;
   }
 }
@@ -42,42 +39,36 @@
   font-family: var(--font-display);
 }
 
-/* Clean flat cards — white, royal blue, deep navy, and soft cream */
+/* Flat modern cards matching previous green/charcoal aesthetic */
 .flat-card {
   background-color: #FFFFFF;
-  border: 1.5px solid #DFE8F6;
-  border-radius: 26px;
+  border: 1.5px solid #E2ECD3;
+  border-radius: 28px;
   transition: border-color 0.18s ease, transform 0.18s ease;
 }
 
 .flat-card-interactive:hover {
-  border-color: #3B82F6;
+  border-color: #A2CA56;
   transform: translateY(-1px);
 }
 
-.flat-card-royal {
-  background-color: #1D4ED8;
+.flat-card-dark {
+  background-color: #181B18;
   color: #FFFFFF;
-  border: 1.5px solid #1E40AF;
-  border-radius: 26px;
+  border: 1.5px solid #262B26;
+  border-radius: 28px;
 }
 
-.flat-card-navy {
-  background-color: #0F1F3D;
-  color: #FFFFFF;
-  border: 1.5px solid #1E335C;
-  border-radius: 26px;
+.flat-card-matcha {
+  background-color: #A2CA56;
+  color: #181B18;
+  border: 1.5px solid #93BC46;
+  border-radius: 28px;
 }
 
-.flat-card-cream {
-  background-color: #FAF7F0;
-  border: 1.5px solid #E7E0D2;
-  border-radius: 24px;
-}
-
-.flat-card-sky {
-  background-color: #EBF2FF;
-  border: 1.5px solid #CFE0FF;
+.flat-card-soft {
+  background-color: #F4F9EB;
+  border: 1.5px solid #E2ECD3;
   border-radius: 24px;
 }
 
@@ -92,12 +83,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(29, 78, 216, 0.25);
+  background: rgba(140, 182, 62, 0.35);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(29, 78, 216, 0.5);
+  background: rgba(140, 182, 62, 0.65);
 }
 
 .no-scrollbar::-webkit-scrollbar {

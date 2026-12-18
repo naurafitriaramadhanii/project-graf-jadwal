@@ -2,7 +2,7 @@
 
 **SaDa KRS — Academic & KRS Planner Khusus Mahasiswa S1 Sains Data ITS (Kurikulum 2023–2028)**
 
-Aplikasi web minimalis dengan identitas visual **Royal Blue / Biru Laut, Putih Bersih, dan Krem Lembut** serta logo grafik untuk membantu mahasiswa **S1 Sains Data, Departemen Statistika, FSAD ITS** menyusun KRS, memvalidasi batas SKS dari IPS semester sebelumnya, mengecek syarat paritas & prasyarat mata kuliah, serta mengelola jadwal kuliah Senin–Jumat.
+Aplikasi web minimalis bergaya modern flat pastel (**Matcha Green, Obsidian Charcoal, Putih Bersih, dan Mint-Cream**) dengan logo grafik untuk membantu mahasiswa **S1 Sains Data, Departemen Statistika, FSAD ITS** menyusun KRS, memvalidasi batas SKS dari IPS semester sebelumnya, mengecek syarat paritas & prasyarat mata kuliah, serta mengelola jadwal kuliah Senin–Jumat.
 
 ## 4 Menu Utama
 

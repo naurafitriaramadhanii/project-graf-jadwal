@@ -35,9 +35,9 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
     usePlanner();
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#F8F6F1]">
-      {/* ==================== DESKTOP SIDEBAR (ROYAL BLUE + PURE WHITE, NO SEMESTER AKTIF BLOCK) ==================== */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-[280px] lg:fixed lg:inset-y-0 lg:left-0 z-30 bg-white border-r border-[#DFE8F6] px-5 py-6 justify-between">
+    <div className="min-h-screen flex flex-col lg:flex-row bg-[#EEF5E4]">
+      {/* ==================== DESKTOP SIDEBAR (MATCHA GREEN + OBSIDIAN CHARCOAL, NO SEMESTER AKTIF BLOCK) ==================== */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-[280px] lg:fixed lg:inset-y-0 lg:left-0 z-30 bg-white border-r-2 border-[#E2ECD3] px-5 py-6 justify-between">
         <div>
           {/* Rising Graph Brand Header */}
           <button
@@ -48,14 +48,14 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
             <BrandLogo className="w-11 h-11 shrink-0 group-hover:scale-105 transition" />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="font-display font-bold text-lg tracking-tight text-[#0F1F3D]">
+                <span className="font-display font-bold text-lg tracking-tight text-[#181B18]">
                   SaDa KRS
                 </span>
-                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#1D4ED8] text-white">
+                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#A2CA56] text-[#181B18]">
                   ITS
                 </span>
               </div>
-              <p className="text-[11px] text-[#5F7396] font-medium truncate">
+              <p className="text-[11px] text-[#6C766A] font-medium truncate">
                 S1 Sains Data • FSAD
               </p>
             </div>
@@ -74,16 +74,14 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
                   onClick={() => onNavigate(item.id)}
                   className={`w-full flex items-center justify-between gap-2 px-3.5 py-3 rounded-full text-[13px] font-bold transition cursor-pointer ${
                     active
-                      ? 'bg-[#1D4ED8] text-white shadow-xs'
-                      : 'text-[#33496E] hover:bg-[#EBF2FF] hover:text-[#0F1F3D]'
+                      ? 'bg-[#181B18] text-white'
+                      : 'text-[#4B534A] hover:bg-[#F2F7E9] hover:text-[#181B18]'
                   }`}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <span
                       className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition ${
-                        active
-                          ? 'bg-white/20 text-white'
-                          : 'bg-[#EBF2FF] text-[#1D4ED8]'
+                        active ? 'bg-[#A2CA56] text-[#181B18]' : 'bg-[#EEF5E4] text-[#4B534A]'
                       }`}
                     >
                       <Icon className="w-4 h-4" />
@@ -95,10 +93,10 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
                     <span
                       className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
                         krsStatus.isOverLimit || krsStatus.hasRuleViolations
-                          ? 'bg-[#DC2626] text-white'
+                          ? 'bg-[#E84B4B] text-white'
                           : active
-                          ? 'bg-white text-[#1D4ED8]'
-                          : 'bg-[#EBF2FF] text-[#1D4ED8]'
+                          ? 'bg-white/15 text-[#A2CA56]'
+                          : 'bg-[#E5F1CD] text-[#354E14]'
                       }`}
                     >
                       {krsStatus.totalSks}/{krsStatus.maxSks}
@@ -106,7 +104,7 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
                   )}
 
                   {item.id === 'schedule' && customConflicts.length > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#DC2626] text-white shrink-0">
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#E84B4B] text-white shrink-0">
                       <AlertTriangle className="w-3 h-3" />
                       {customConflicts.length}
                     </span>
@@ -118,8 +116,8 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
                       <span
                         className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full shrink-0 ${
                           active
-                            ? 'bg-white/20 text-white'
-                            : 'bg-[#FAF3E0] text-[#9A6300]'
+                            ? 'bg-white/15 text-[#A2CA56]'
+                            : 'bg-[#FFF5DC] text-[#8F6000]'
                         }`}
                         title={`${unscheduledCourses.length} MK terpilih belum diatur jadwalnya`}
                       >
@@ -132,19 +130,19 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
           </nav>
         </div>
 
-        {/* Bottom Compact SKS Quota Card (Deep Navy + Royal Blue Accent) */}
+        {/* Bottom Compact SKS Quota Card (Obsidian Charcoal + Matcha Green) */}
         <button
           type="button"
           onClick={() => onNavigate('krs')}
-          className="flat-card-navy p-4 text-left hover:border-[#3B82F6] transition cursor-pointer"
+          className="flat-card-dark p-4 text-left hover:border-[#A2CA56] transition cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-[#BFDBFE]">Kuota SKS KRS</span>
+            <span className="text-[11px] font-bold text-white/70">Kuota SKS KRS</span>
             <span
               className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
                 krsStatus.isOverLimit
-                  ? 'bg-[#DC2626] text-white'
-                  : 'bg-[#1D4ED8] text-white'
+                  ? 'bg-[#E84B4B] text-white'
+                  : 'bg-[#A2CA56] text-[#181B18]'
               }`}
             >
               {krsStatus.usagePercent}%
@@ -154,26 +152,26 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
             <span className="font-display text-2xl font-extrabold text-white">
               {krsStatus.totalSks}
             </span>
-            <span className="text-xs font-semibold text-[#93C5FD]">
+            <span className="text-xs font-semibold text-white/60">
               / {krsStatus.maxSks} SKS maks
             </span>
           </div>
           <div className="mt-3 h-2 rounded-full bg-white/15 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-300 ${
-                krsStatus.isOverLimit ? 'bg-[#EF4444]' : 'bg-[#60A5FA]'
+                krsStatus.isOverLimit ? 'bg-[#E84B4B]' : 'bg-[#A2CA56]'
               }`}
               style={{ width: `${krsStatus.usagePercent}%` }}
             />
           </div>
-          <p className="mt-2.5 text-[11px] text-[#BFDBFE]/80 truncate">
+          <p className="mt-2.5 text-[11px] text-white/60 truncate">
             {state.profile.academicYear}
           </p>
         </button>
       </aside>
 
       {/* ==================== MOBILE TOP BAR (NO SEMESTER AKTIF BLOCK) ==================== */}
-      <header className="lg:hidden sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-[#DFE8F6] px-4 py-3 flex items-center justify-between gap-3">
+      <header className="lg:hidden sticky top-0 z-30 bg-[#EEF5E4]/95 backdrop-blur-md border-b border-[#DCE7CC] px-4 py-3 flex items-center justify-between gap-3">
         <button
           type="button"
           onClick={() => onNavigate('dashboard')}
@@ -181,10 +179,10 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
         >
           <BrandLogo className="w-9 h-9 shrink-0" />
           <div className="text-left">
-            <p className="font-display font-bold text-base leading-tight text-[#0F1F3D]">
+            <p className="font-display font-bold text-base leading-tight text-[#181B18]">
               SaDa KRS
             </p>
-            <p className="text-[10px] font-semibold text-[#5F7396]">S1 Sains Data ITS</p>
+            <p className="text-[10px] font-semibold text-[#6C766A]">S1 Sains Data ITS</p>
           </div>
         </button>
 
@@ -193,8 +191,8 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
           onClick={() => onNavigate('krs')}
           className={`px-3 py-1.5 rounded-full text-xs font-extrabold cursor-pointer ${
             krsStatus.isOverLimit
-              ? 'bg-[#DC2626] text-white'
-              : 'bg-[#1D4ED8] text-white'
+              ? 'bg-[#E84B4B] text-white'
+              : 'bg-[#181B18] text-[#A2CA56]'
           }`}
         >
           {krsStatus.totalSks} / {krsStatus.maxSks} SKS
@@ -206,12 +204,12 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-8">{children}</div>
       </main>
 
-      {/* ==================== MOBILE BOTTOM FLOATING NAV (DEEP NAVY + ROYAL BLUE) ==================== */}
+      {/* ==================== MOBILE BOTTOM FLOATING NAV ==================== */}
       <nav
         className="lg:hidden fixed bottom-3 inset-x-4 z-30 max-w-md mx-auto"
         aria-label="Navigasi bawah mobile"
       >
-        <div className="bg-[#0F1F3D] rounded-full p-1.5 grid grid-cols-4 gap-1 border border-[#1E3A6E] shadow-lg">
+        <div className="bg-[#181B18] rounded-full p-1.5 grid grid-cols-4 gap-1 border border-[#2C312C] shadow-lg">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = currentPage === item.id;
@@ -221,13 +219,13 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
                 type="button"
                 onClick={() => onNavigate(item.id)}
                 className={`relative flex flex-col items-center justify-center py-2 rounded-full transition cursor-pointer ${
-                  active ? 'bg-[#1D4ED8] text-white' : 'text-[#BFDBFE]/80 hover:text-white'
+                  active ? 'bg-[#A2CA56] text-[#181B18]' : 'text-white/75 hover:text-white'
                 }`}
               >
                 <Icon className="w-4 h-4" />
                 <span className="text-[10px] font-extrabold mt-0.5">{item.shortLabel}</span>
                 {item.id === 'schedule' && customConflicts.length > 0 && (
-                  <span className="w-2 h-2 rounded-full bg-[#EF4444] absolute top-1.5 right-4" />
+                  <span className="w-2 h-2 rounded-full bg-[#E84B4B] absolute top-1.5 right-4" />
                 )}
               </button>
             );
@@ -246,18 +244,18 @@ export const Layout: React.FC<LayoutProps> = ({ currentPage, onNavigate, childre
               key={t.id}
               className={`pointer-events-auto w-full flex items-center gap-2.5 px-4 py-3 rounded-2xl border-2 text-xs font-bold shadow-md ${
                 t.tone === 'error'
-                  ? 'bg-[#FEF2F2] border-[#DC2626] text-[#991B1B]'
+                  ? 'bg-[#FFEAEA] border-[#E84B4B] text-[#9E1A1A]'
                   : t.tone === 'info'
-                  ? 'bg-white border-[#1D4ED8] text-[#0F1F3D]'
-                  : 'bg-[#0F1F3D] border-[#3B82F6] text-white'
+                  ? 'bg-white border-[#181B18] text-[#181B18]'
+                  : 'bg-[#181B18] border-[#A2CA56] text-white'
               }`}
             >
               {t.tone === 'error' ? (
-                <AlertTriangle className="w-4 h-4 text-[#DC2626] shrink-0" />
+                <AlertTriangle className="w-4 h-4 text-[#E84B4B] shrink-0" />
               ) : (
                 <CheckCircle2
                   className={`w-4 h-4 shrink-0 ${
-                    t.tone === 'success' ? 'text-[#60A5FA]' : 'text-[#1D4ED8]'
+                    t.tone === 'success' ? 'text-[#A2CA56]' : 'text-[#181B18]'
                   }`}
                 />
               )}
