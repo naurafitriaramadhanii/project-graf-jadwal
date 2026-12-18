@@ -1,137 +1,200 @@
+import { getCourseOffering } from '../data/courseOfferings';
 import {
   CORE_CURRICULUM_COURSES,
   ELECTIVE_COURSES,
   MASTER_COURSE_MAP,
-  TOTAL_GRADUATION_SKS,
 } from '../data/itsCurriculum';
 import type {
-  AssignmentItem,
+  AcademicYearId,
+  CourseOffering,
   DayOfWeek,
+  DerivedScheduleBlock,
   MasterCourse,
-  PastelColorKey,
-  PersonalCourseRecord,
-  PersonalPlannerState,
   ScheduleConflict,
-  ScheduleItem,
-  StudySessionItem,
 } from '../types/planner';
 
-export const DAYS_OF_WEEK: { value: DayOfWeek; label: string; short: string }[] = [
+export const WEEKDAYS: { value: DayOfWeek; label: string; short: string }[] = [
   { value: 1, label: 'Senin', short: 'Sen' },
   { value: 2, label: 'Selasa', short: 'Sel' },
   { value: 3, label: 'Rabu', short: 'Rab' },
   { value: 4, label: 'Kamis', short: 'Kam' },
   { value: 5, label: 'Jumat', short: 'Jum' },
-  { value: 6, label: 'Sabtu', short: 'Sab' },
 ];
 
-export interface PastelPalette {
-  name: string;
-  bg: string;
-  bgStrong: string;
-  border: string;
-  text: string;
-  dot: string;
-  bar: string;
-  hex: string;
+export interface IpsSksRule {
+  id: string;
+  label: string;
+  minIps: number;
+  maxIpsExclusive: number | null;
+  maxSks: number;
 }
 
-export const PASTEL_PALETTE: Record<PastelColorKey, PastelPalette> = {
-  lavender: {
-    name: 'Lavender',
-    bg: 'bg-[#F2EDFF]',
-    bgStrong: 'bg-[#E5DCFF]',
-    border: 'border-[#D5C6FF]',
-    text: 'text-[#5538C8]',
-    dot: 'bg-[#7C5CFA]',
-    bar: 'bg-gradient-to-r from-[#8E73FF] to-[#B09BFF]',
-    hex: '#7C5CFA',
-  },
-  pink: {
-    name: 'Blush Pink',
-    bg: 'bg-[#FFF0F6]',
-    bgStrong: 'bg-[#FFE0EE]',
-    border: 'border-[#FFC4DF]',
-    text: 'text-[#C23278]',
-    dot: 'bg-[#EC5FA3]',
-    bar: 'bg-gradient-to-r from-[#F068A8] to-[#F9A8D4]',
-    hex: '#EC5FA3',
-  },
-  mint: {
-    name: 'Mint Green',
-    bg: 'bg-[#EBFBF4]',
-    bgStrong: 'bg-[#D3F6E7]',
-    border: 'border-[#AEEBD1]',
-    text: 'text-[#157A58]',
-    dot: 'bg-[#25B383]',
-    bar: 'bg-gradient-to-r from-[#29B887] to-[#6EE7B7]',
-    hex: '#25B383',
-  },
-  peach: {
-    name: 'Soft Peach',
-    bg: 'bg-[#FFF3E8]',
-    bgStrong: 'bg-[#FFE3CA]',
-    border: 'border-[#FFCCA0]',
-    text: 'text-[#B85614]',
-    dot: 'bg-[#F2873D]',
-    bar: 'bg-gradient-to-r from-[#F58F44] to-[#FDBA74]',
-    hex: '#F2873D',
-  },
-  sky: {
-    name: 'Pastel Sky',
-    bg: 'bg-[#EDF7FF]',
-    bgStrong: 'bg-[#D9EEFF]',
-    border: 'border-[#B8DFFF]',
-    text: 'text-[#1E63A6]',
-    dot: 'bg-[#3B97EC]',
-    bar: 'bg-gradient-to-r from-[#459FF0] to-[#93C5FD]',
-    hex: '#3B97EC',
-  },
-  butter: {
-    name: 'Warm Cream',
-    bg: 'bg-[#FFF9E6]',
-    bgStrong: 'bg-[#FFF0BF]',
-    border: 'border-[#FDE18E]',
-    text: 'text-[#9A690A]',
-    dot: 'bg-[#E4A825]',
-    bar: 'bg-gradient-to-r from-[#EAB308] to-[#FDE047]',
-    hex: '#E4A825',
-  },
-  lilac: {
-    name: 'Orchid Lilac',
-    bg: 'bg-[#F8EFFF]',
-    bgStrong: 'bg-[#EEDBFF]',
-    border: 'border-[#DEC0FF]',
-    text: 'text-[#7C36B5]',
-    dot: 'bg-[#A65EE3]',
-    bar: 'bg-gradient-to-r from-[#A855F7] to-[#D8B4FE]',
-    hex: '#A65EE3',
-  },
-  coral: {
-    name: 'Rose Coral',
-    bg: 'bg-[#FFF1F0]',
-    bgStrong: 'bg-[#FFE0DC]',
-    border: 'border-[#FFC2BA]',
-    text: 'text-[#B83B32]',
-    dot: 'bg-[#F0655B]',
-    bar: 'bg-gradient-to-r from-[#F26B61] to-[#FCA5A5]',
-    hex: '#F0655B',
-  },
-};
-
-export const PASTEL_COLOR_KEYS: PastelColorKey[] = [
-  'lavender',
-  'pink',
-  'mint',
-  'peach',
-  'sky',
-  'butter',
-  'lilac',
-  'coral',
+/**
+ * Official ITS SKS Limit Rules based on Previous Semester IPS (NOT IPK):
+ * - IPS >= 3.50 -> 24 SKS
+ * - 3.00 <= IPS < 3.50 -> 22 SKS
+ * - 2.50 <= IPS < 3.00 -> 20 SKS
+ * - 2.00 <= IPS < 2.50 -> 18 SKS
+ * - IPS < 2.00 -> 16 SKS
+ */
+export const IPS_SKS_RULES: IpsSksRule[] = [
+  { id: 'tier-24', label: 'IPS ≥ 3,50', minIps: 3.5, maxIpsExclusive: null, maxSks: 24 },
+  { id: 'tier-22', label: '3,00 ≤ IPS < 3,50', minIps: 3.0, maxIpsExclusive: 3.5, maxSks: 22 },
+  { id: 'tier-20', label: '2,50 ≤ IPS < 3,00', minIps: 2.5, maxIpsExclusive: 3.0, maxSks: 20 },
+  { id: 'tier-18', label: '2,00 ≤ IPS < 2,50', minIps: 2.0, maxIpsExclusive: 2.5, maxSks: 18 },
+  { id: 'tier-16', label: 'IPS < 2,00', minIps: 0.0, maxIpsExclusive: 2.0, maxSks: 16 },
 ];
 
+export function clampIps(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(Math.min(4, Math.max(0, value)) * 100) / 100;
+}
+
+export function getMaxSksFromIps(previousIps: number): number {
+  const ips = clampIps(previousIps);
+  if (ips >= 3.5) return 24;
+  if (ips >= 3.0) return 22;
+  if (ips >= 2.5) return 20;
+  if (ips >= 2.0) return 18;
+  return 16;
+}
+
+export function getIpsRuleTier(previousIps: number): IpsSksRule {
+  const maxSks = getMaxSksFromIps(previousIps);
+  return IPS_SKS_RULES.find((r) => r.maxSks === maxSks) ?? IPS_SKS_RULES[4];
+}
+
+export function formatIpsId(ips: number): string {
+  return clampIps(ips).toFixed(2).replace('.', ',');
+}
+
+/**
+ * Selectable KRS courses: all official core courses (excluding generic slot placeholders
+ * because real official electives are directly selectable!) + all 11 official electives.
+ */
+export const SELECTABLE_KRS_COURSES: MasterCourse[] = [
+  ...CORE_CURRICULUM_COURSES.filter((c) => !c.isElectiveSlot),
+  ...ELECTIVE_COURSES,
+];
+
+export function calculateTotalSks(courseIds: string[]): number {
+  const unique = Array.from(new Set(courseIds));
+  return unique.reduce((sum, id) => sum + (MASTER_COURSE_MAP[id]?.sks ?? 0), 0);
+}
+
+export interface AddCourseValidation {
+  allowed: boolean;
+  reason?: string;
+  currentSks: number;
+  candidateSks: number;
+  projectedSks: number;
+  maxSks: number;
+  remainingSks: number;
+}
+
+export function validateAddCourse(
+  selectedCourseIds: string[],
+  candidateCourseId: string,
+  previousIps: number
+): AddCourseValidation {
+  const maxSks = getMaxSksFromIps(previousIps);
+  const currentSks = calculateTotalSks(selectedCourseIds);
+  const candidate = MASTER_COURSE_MAP[candidateCourseId];
+
+  if (!candidate) {
+    return {
+      allowed: false,
+      reason: 'Mata kuliah tidak ditemukan di database kurikulum.',
+      currentSks,
+      candidateSks: 0,
+      projectedSks: currentSks,
+      maxSks,
+      remainingSks: Math.max(0, maxSks - currentSks),
+    };
+  }
+
+  if (selectedCourseIds.includes(candidateCourseId)) {
+    return {
+      allowed: true,
+      currentSks,
+      candidateSks: candidate.sks,
+      projectedSks: currentSks,
+      maxSks,
+      remainingSks: Math.max(0, maxSks - currentSks),
+    };
+  }
+
+  const projectedSks = currentSks + candidate.sks;
+  const remainingSks = Math.max(0, maxSks - currentSks);
+
+  if (projectedSks > maxSks) {
+    return {
+      allowed: false,
+      reason: `Tidak dapat menambahkan ${candidate.name} (${candidate.sks} SKS). Total akan menjadi ${projectedSks} SKS, melebihi batas maksimal ${maxSks} SKS berdasarkan IPS ${formatIpsId(previousIps)}. Sisa kuota Anda ${remainingSks} SKS.`,
+      currentSks,
+      candidateSks: candidate.sks,
+      projectedSks,
+      maxSks,
+      remainingSks,
+    };
+  }
+
+  return {
+    allowed: true,
+    currentSks,
+    candidateSks: candidate.sks,
+    projectedSks,
+    maxSks,
+    remainingSks: maxSks - projectedSks,
+  };
+}
+
+export interface KrsSubmissionStatus {
+  canSubmit: boolean;
+  isOverLimit: boolean;
+  isEmpty: boolean;
+  totalSks: number;
+  maxSks: number;
+  remainingSks: number;
+  overBySks: number;
+  usagePercent: number;
+  reason?: string;
+}
+
+export function validateKrsSubmission(
+  selectedCourseIds: string[],
+  previousIps: number
+): KrsSubmissionStatus {
+  const maxSks = getMaxSksFromIps(previousIps);
+  const totalSks = calculateTotalSks(selectedCourseIds);
+  const isOverLimit = totalSks > maxSks;
+  const isEmpty = selectedCourseIds.length === 0;
+  const overBySks = Math.max(0, totalSks - maxSks);
+  const remainingSks = Math.max(0, maxSks - totalSks);
+  const usagePercent = Math.min(100, Math.round((totalSks / Math.max(1, maxSks)) * 100));
+
+  let reason: string | undefined;
+  if (isOverLimit) {
+    reason = `Total ${totalSks} SKS melebihi batas maksimal ${maxSks} SKS (kelebihan ${overBySks} SKS). Kurangi mata kuliah untuk membuka tombol Submit KRS.`;
+  } else if (isEmpty) {
+    reason = 'Pilih minimal 1 mata kuliah sebelum menyimpan KRS.';
+  }
+
+  return {
+    canSubmit: !isOverLimit && !isEmpty,
+    isOverLimit,
+    isEmpty,
+    totalSks,
+    maxSks,
+    remainingSks,
+    overBySks,
+    usagePercent,
+    reason,
+  };
+}
+
 // ============================================================
-// TIME & GRAPH-BASED SCHEDULE CONFLICT DETECTION
+// TIME, AUTOMATIC SCHEDULE DERIVATION & CONFLICT GRAPH
 // ============================================================
 
 export function timeToMinutes(time: string): number {
@@ -149,22 +212,79 @@ export function minutesToTime(totalMinutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+export function getDayLabel(day: DayOfWeek): string {
+  return WEEKDAYS.find((d) => d.value === day)?.label ?? 'Senin';
+}
+
+export function formatLecturersReadOnly(offering: CourseOffering | null): string {
+  if (!offering || offering.lecturers.length === 0) {
+    return 'Belum ditentukan';
+  }
+  return offering.lecturers.join(' • ');
+}
+
+export function deriveScheduleFromKrs(
+  selectedCourseIds: string[],
+  academicYear: AcademicYearId
+): {
+  blocks: DerivedScheduleBlock[];
+  unscheduledCourses: MasterCourse[];
+} {
+  const blocks: DerivedScheduleBlock[] = [];
+  const unscheduledCourses: MasterCourse[] = [];
+  const uniqueIds = Array.from(new Set(selectedCourseIds));
+
+  for (const cid of uniqueIds) {
+    const course = MASTER_COURSE_MAP[cid];
+    if (!course) continue;
+
+    const offering = getCourseOffering(cid, academicYear);
+    if (!offering || offering.schedules.length === 0) {
+      unscheduledCourses.push(course);
+      continue;
+    }
+
+    offering.schedules.forEach((slot, idx) => {
+      blocks.push({
+        id: `${cid}-${slot.day}-${slot.startTime}-${idx}`,
+        courseId: cid,
+        courseCode: course.code,
+        courseName: course.name,
+        sks: course.sks,
+        recommendedSemester: course.recommendedSemester,
+        lecturers: offering.lecturers,
+        day: slot.day,
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        room: slot.room,
+        sessionType: slot.sessionType,
+        note: slot.note,
+      });
+    });
+  }
+
+  blocks.sort((a, b) => a.day - b.day || timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
+  return { blocks, unscheduledCourses };
+}
+
 /**
- * Interval Graph Conflict Detector:
- * Treats each scheduled class on the same day as a vertex;
- * an undirected conflict edge exists iff [startA, endA) intersects [startB, endB).
+ * Interval Graph Conflict Detection (Senin–Jumat):
+ * Detects any overlapping time interval between two distinct courses on the same day.
  */
-export function detectScheduleConflicts(schedules: ScheduleItem[]): ScheduleConflict[] {
+export function detectScheduleConflicts(blocks: DerivedScheduleBlock[]): ScheduleConflict[] {
   const conflicts: ScheduleConflict[] = [];
-  for (let i = 0; i < schedules.length; i++) {
-    const a = schedules[i];
+
+  for (let i = 0; i < blocks.length; i++) {
+    const a = blocks[i];
     const startA = timeToMinutes(a.startTime);
     const endA = timeToMinutes(a.endTime);
     if (endA <= startA) continue;
 
-    for (let j = i + 1; j < schedules.length; j++) {
-      const b = schedules[j];
+    for (let j = i + 1; j < blocks.length; j++) {
+      const b = blocks[j];
       if (a.day !== b.day) continue;
+      // Same course split across M1-M8 vs M9-M16 is non-overlapping
+      if (a.courseId === b.courseId && a.note && b.note && a.note !== b.note) continue;
 
       const startB = timeToMinutes(b.startTime);
       const endB = timeToMinutes(b.endTime);
@@ -177,8 +297,12 @@ export function detectScheduleConflicts(schedules: ScheduleItem[]): ScheduleConf
         conflicts.push({
           id: `${a.id}__${b.id}`,
           day: a.day,
-          scheduleAId: a.id,
-          scheduleBId: b.id,
+          blockAId: a.id,
+          blockBId: b.id,
+          courseAName:
+            a.sessionType === 'Praktikum' ? `Praktikum ${a.courseName}` : a.courseName,
+          courseBName:
+            b.sessionType === 'Praktikum' ? `Praktikum ${b.courseName}` : b.courseName,
           overlapStart: minutesToTime(overlapStart),
           overlapEnd: minutesToTime(overlapEnd),
           overlapMinutes: overlapEnd - overlapStart,
@@ -186,488 +310,45 @@ export function detectScheduleConflicts(schedules: ScheduleItem[]): ScheduleConf
       }
     }
   }
+
   return conflicts;
 }
 
-export function getConflictingScheduleIds(conflicts: ScheduleConflict[]): Set<string> {
-  const ids = new Set<string>();
+export function getConflictingBlockIds(conflicts: ScheduleConflict[]): Set<string> {
+  const set = new Set<string>();
   for (const c of conflicts) {
-    ids.add(c.scheduleAId);
-    ids.add(c.scheduleBId);
+    set.add(c.blockAId);
+    set.add(c.blockBId);
   }
-  return ids;
-}
-
-export function checkCandidateConflicts(
-  candidate: Pick<ScheduleItem, 'day' | 'startTime' | 'endTime' | 'semester'> & { id?: string },
-  existing: ScheduleItem[]
-): ScheduleItem[] {
-  const startC = timeToMinutes(candidate.startTime);
-  const endC = timeToMinutes(candidate.endTime);
-  if (endC <= startC) return [];
-
-  return existing.filter((item) => {
-    if (candidate.id && item.id === candidate.id) return false;
-    if (item.semester !== candidate.semester) return false;
-    if (item.day !== candidate.day) return false;
-    const startI = timeToMinutes(item.startTime);
-    const endI = timeToMinutes(item.endTime);
-    return Math.max(startC, startI) < Math.min(endC, endI);
-  });
-}
-
-// ============================================================
-// PREREQUISITE DAG ENGINE
-// ============================================================
-
-export interface PrerequisiteCheckResult {
-  isEligible: boolean;
-  missingIds: string[];
-  inProgressIds: string[];
-  passedIds: string[];
-  missingCourses: MasterCourse[];
-}
-
-export function checkPrerequisites(
-  course: MasterCourse,
-  records: Record<string, PersonalCourseRecord>
-): PrerequisiteCheckResult {
-  const missingIds: string[] = [];
-  const inProgressIds: string[] = [];
-  const passedIds: string[] = [];
-
-  for (const prereqId of course.prerequisites) {
-    const status = records[prereqId]?.status ?? 'Not Taken';
-    if (status === 'Passed') {
-      passedIds.push(prereqId);
-    } else if (status === 'In Progress') {
-      inProgressIds.push(prereqId);
-      missingIds.push(prereqId);
-    } else {
-      missingIds.push(prereqId);
-    }
-  }
-
-  return {
-    isEligible: missingIds.length === 0,
-    missingIds,
-    inProgressIds,
-    passedIds,
-    missingCourses: missingIds
-      .map((id) => MASTER_COURSE_MAP[id])
-      .filter((c): c is MasterCourse => Boolean(c)),
-  };
+  return set;
 }
 
 /**
- * Returns courses that directly depend on `courseId` as a prerequisite (outgoing edges in DAG)
+ * Returns the nearest upcoming scheduled classes ordered chronologically from `now`
+ * across Senin–Jumat (wrapping to next week's Senin if weekend or past Friday classes).
  */
-export function getDependentCourses(courseId: string): MasterCourse[] {
-  return CORE_CURRICULUM_COURSES.filter((c) => c.prerequisites.includes(courseId));
-}
+export function getUpcomingSchedules(
+  blocks: DerivedScheduleBlock[],
+  now = new Date(),
+  limit = 4
+): DerivedScheduleBlock[] {
+  if (blocks.length === 0) return [];
 
-/**
- * Returns all courses connected in the prerequisite graph (either have prerequisites or are prerequisites)
- */
-export function getPrerequisiteGraphData() {
-  const referencedAsPrereq = new Set<string>();
-  const edges: { from: string; to: string }[] = [];
+  const jsDay = now.getDay(); // 0=Sun..6=Sat
+  const currentDay = jsDay >= 1 && jsDay <= 5 ? jsDay : 1;
+  const currentMin = jsDay >= 1 && jsDay <= 5 ? now.getHours() * 60 + now.getMinutes() : 0;
 
-  for (const course of CORE_CURRICULUM_COURSES) {
-    for (const p of course.prerequisites) {
-      referencedAsPrereq.add(p);
-      edges.push({ from: p, to: course.id });
+  const score = (b: DerivedScheduleBlock): number => {
+    const startMin = timeToMinutes(b.startTime);
+    const endMin = timeToMinutes(b.endTime);
+    if (b.day > currentDay || (b.day === currentDay && endMin > currentMin)) {
+      return (b.day - currentDay) * 1440 + startMin;
     }
-  }
-
-  const nodes = CORE_CURRICULUM_COURSES.filter(
-    (c) => c.prerequisites.length > 0 || referencedAsPrereq.has(c.id)
-  );
-
-  return { nodes, edges };
-}
-
-// ============================================================
-// ACADEMIC PROGRESS, SKS, STREAK & ACHIEVEMENTS ENGINE
-// ============================================================
-
-export interface SemesterSummary {
-  semester: number;
-  totalCourses: number;
-  passedCourses: number;
-  inProgressCourses: number;
-  notTakenCourses: number;
-  totalSks: number;
-  passedSks: number;
-  inProgressSks: number;
-  completionPercent: number;
-}
-
-export function computeSemesterSummaries(
-  records: Record<string, PersonalCourseRecord>
-): SemesterSummary[] {
-  const summaries: SemesterSummary[] = [];
-
-  for (let sem = 1; sem <= 8; sem++) {
-    const courses = CORE_CURRICULUM_COURSES.filter((c) => c.recommendedSemester === sem);
-    let passedCourses = 0;
-    let inProgressCourses = 0;
-    let notTakenCourses = 0;
-    let totalSks = 0;
-    let passedSks = 0;
-    let inProgressSks = 0;
-
-    for (const c of courses) {
-      totalSks += c.sks;
-      const status = records[c.id]?.status ?? 'Not Taken';
-      if (status === 'Passed') {
-        passedCourses++;
-        passedSks += c.sks;
-      } else if (status === 'In Progress') {
-        inProgressCourses++;
-        inProgressSks += c.sks;
-      } else {
-        notTakenCourses++;
-      }
-    }
-
-    summaries.push({
-      semester: sem,
-      totalCourses: courses.length,
-      passedCourses,
-      inProgressCourses,
-      notTakenCourses,
-      totalSks,
-      passedSks,
-      inProgressSks,
-      completionPercent: totalSks > 0 ? Math.round((passedSks / totalSks) * 100) : 0,
-    });
-  }
-
-  return summaries;
-}
-
-export interface AcademicStats {
-  totalGraduationSks: number;
-  completedSks: number;
-  inProgressSks: number;
-  remainingSks: number;
-  completionPercent: number;
-  passedCoursesCount: number;
-  inProgressCoursesCount: number;
-  notTakenCoursesCount: number;
-  totalCoursesCount: number;
-  activeSemesterSks: number;
-  activeSemesterCoursesCount: number;
-  completedAssignments: number;
-  totalAssignments: number;
-  assignmentCompletionRate: number;
-  totalStudyHours: number;
-  weeklyStudyHours: number;
-  completedStudySessions: number;
-  totalStudySessions: number;
-  learningStreakDays: number;
-}
-
-export function toISODateString(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-export function getStartOfWeek(referenceDate = new Date()): Date {
-  const d = new Date(referenceDate);
-  d.setHours(0, 0, 0, 0);
-  const day = d.getDay(); // 0=Sun..6=Sat
-  const diff = day === 0 ? -6 : 1 - day; // Monday start
-  d.setDate(d.getDate() + diff);
-  return d;
-}
-
-export function computeStudyStreak(
-  sessions: StudySessionItem[],
-  referenceDate = new Date()
-): number {
-  const completedDates = new Set(
-    sessions.filter((s) => s.completed).map((s) => s.date)
-  );
-  if (completedDates.size === 0) return 0;
-
-  const cursor = new Date(referenceDate);
-  cursor.setHours(0, 0, 0, 0);
-
-  // If today has no completed session yet, allow streak starting from yesterday
-  if (!completedDates.has(toISODateString(cursor))) {
-    cursor.setDate(cursor.getDate() - 1);
-    if (!completedDates.has(toISODateString(cursor))) {
-      return 0;
-    }
-  }
-
-  let streak = 0;
-  while (completedDates.has(toISODateString(cursor))) {
-    streak++;
-    cursor.setDate(cursor.getDate() - 1);
-  }
-  return streak;
-}
-
-export interface DailyStudyPoint {
-  date: string;
-  dayShort: string;
-  hours: number;
-  plannedHours: number;
-  sessionsCount: number;
-}
-
-export function computeWeeklyStudySeries(
-  sessions: StudySessionItem[],
-  referenceDate = new Date()
-): DailyStudyPoint[] {
-  const start = getStartOfWeek(referenceDate);
-  const dayNames = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-  const points: DailyStudyPoint[] = [];
-
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(start);
-    d.setDate(start.getDate() + i);
-    const iso = toISODateString(d);
-    const daySessions = sessions.filter((s) => s.date === iso);
-    const completedMinutes = daySessions
-      .filter((s) => s.completed)
-      .reduce((acc, s) => acc + s.durationMinutes, 0);
-    const plannedMinutes = daySessions.reduce((acc, s) => acc + s.durationMinutes, 0);
-
-    points.push({
-      date: iso,
-      dayShort: dayNames[i],
-      hours: Number((completedMinutes / 60).toFixed(1)),
-      plannedHours: Number((plannedMinutes / 60).toFixed(1)),
-      sessionsCount: daySessions.filter((s) => s.completed).length,
-    });
-  }
-
-  return points;
-}
-
-export function computeAcademicStats(
-  state: PersonalPlannerState,
-  referenceDate = new Date()
-): AcademicStats {
-  let completedSks = 0;
-  let inProgressSks = 0;
-  let passedCoursesCount = 0;
-  let inProgressCoursesCount = 0;
-  let notTakenCoursesCount = 0;
-
-  for (const c of CORE_CURRICULUM_COURSES) {
-    const status = state.courseRecords[c.id]?.status ?? 'Not Taken';
-    if (status === 'Passed') {
-      completedSks += c.sks;
-      passedCoursesCount++;
-    } else if (status === 'In Progress') {
-      inProgressSks += c.sks;
-      inProgressCoursesCount++;
-    } else {
-      notTakenCoursesCount++;
-    }
-  }
-
-  const activeSemCourses = CORE_CURRICULUM_COURSES.filter((c) => {
-    const rec = state.courseRecords[c.id];
-    const effectiveSem = rec?.takenSemester ?? c.recommendedSemester;
-    return effectiveSem === state.profile.activeSemester;
-  });
-
-  const activeSemesterSks = activeSemCourses.reduce((sum, c) => sum + c.sks, 0);
-
-  const completedAssignments = state.assignments.filter(
-    (a) => a.status === 'Completed'
-  ).length;
-  const totalAssignments = state.assignments.length;
-
-  const completedSessions = state.studySessions.filter((s) => s.completed);
-  const totalStudyMinutes = completedSessions.reduce(
-    (sum, s) => sum + s.durationMinutes,
-    0
-  );
-
-  const weeklySeries = computeWeeklyStudySeries(state.studySessions, referenceDate);
-  const weeklyStudyHours = Number(
-    weeklySeries.reduce((sum, p) => sum + p.hours, 0).toFixed(1)
-  );
-
-  const remainingSks = Math.max(0, TOTAL_GRADUATION_SKS - completedSks);
-
-  return {
-    totalGraduationSks: TOTAL_GRADUATION_SKS,
-    completedSks,
-    inProgressSks,
-    remainingSks,
-    completionPercent: Math.min(
-      100,
-      Math.round((completedSks / TOTAL_GRADUATION_SKS) * 100)
-    ),
-    passedCoursesCount,
-    inProgressCoursesCount,
-    notTakenCoursesCount,
-    totalCoursesCount: CORE_CURRICULUM_COURSES.length,
-    activeSemesterSks,
-    activeSemesterCoursesCount: activeSemCourses.length,
-    completedAssignments,
-    totalAssignments,
-    assignmentCompletionRate:
-      totalAssignments > 0
-        ? Math.round((completedAssignments / totalAssignments) * 100)
-        : 0,
-    totalStudyHours: Number((totalStudyMinutes / 60).toFixed(1)),
-    weeklyStudyHours,
-    completedStudySessions: completedSessions.length,
-    totalStudySessions: state.studySessions.length,
-    learningStreakDays: computeStudyStreak(state.studySessions, referenceDate),
+    // Wrap to next week
+    return (b.day + 7 - currentDay) * 1440 + startMin;
   };
-}
 
-export interface AutoBadge {
-  id: string;
-  title: string;
-  subtitle: string;
-  unlocked: boolean;
-  progress: number;
-  targetLabel: string;
-  color: PastelColorKey;
-  icon: 'flame' | 'award' | 'check' | 'book' | 'sparkles' | 'target';
-}
-
-export function computeAcademicBadges(stats: AcademicStats): AutoBadge[] {
-  return [
-    {
-      id: 'badge-streak-3',
-      title: 'Consistent Learner',
-      subtitle: 'Belajar mandiri 3 hari berturut-turut',
-      unlocked: stats.learningStreakDays >= 3,
-      progress: Math.min(100, Math.round((stats.learningStreakDays / 3) * 100)),
-      targetLabel: `${stats.learningStreakDays}/3 hari`,
-      color: 'peach',
-      icon: 'flame',
-    },
-    {
-      id: 'badge-study-10h',
-      title: 'Deep Focus Scholar',
-      subtitle: 'Kumpulkan minimal 10 jam belajar mandiri',
-      unlocked: stats.totalStudyHours >= 10,
-      progress: Math.min(100, Math.round((stats.totalStudyHours / 10) * 100)),
-      targetLabel: `${stats.totalStudyHours}/10 jam`,
-      color: 'lavender',
-      icon: 'book',
-    },
-    {
-      id: 'badge-tasks-5',
-      title: 'Deadline Crusher',
-      subtitle: 'Selesaikan minimal 5 tugas kuliah',
-      unlocked: stats.completedAssignments >= 5,
-      progress: Math.min(100, Math.round((stats.completedAssignments / 5) * 100)),
-      targetLabel: `${stats.completedAssignments}/5 tugas`,
-      color: 'mint',
-      icon: 'check',
-    },
-    {
-      id: 'badge-sks-36',
-      title: 'Foundation Master',
-      subtitle: 'Lulus minimal 36 SKS kurikulum S1 Sains Data',
-      unlocked: stats.completedSks >= 36,
-      progress: Math.min(100, Math.round((stats.completedSks / 36) * 100)),
-      targetLabel: `${stats.completedSks}/36 SKS`,
-      color: 'pink',
-      icon: 'award',
-    },
-    {
-      id: 'badge-sks-72',
-      title: 'Halfway to S.Si.D.',
-      subtitle: 'Tempuh 50% (72 SKS) perjalanan akademik ITS',
-      unlocked: stats.completedSks >= 72,
-      progress: Math.min(100, Math.round((stats.completedSks / 72) * 100)),
-      targetLabel: `${stats.completedSks}/72 SKS`,
-      color: 'sky',
-      icon: 'target',
-    },
-    {
-      id: 'badge-sks-144',
-      title: 'ITS Data Science Ready',
-      subtitle: 'Tuntaskan seluruh 144 SKS kelulusan',
-      unlocked: stats.completedSks >= 144,
-      progress: Math.min(100, Math.round((stats.completedSks / 144) * 100)),
-      targetLabel: `${stats.completedSks}/144 SKS`,
-      color: 'lilac',
-      icon: 'sparkles',
-    },
-  ];
-}
-
-// ============================================================
-// ASSIGNMENT DEADLINE & FORMATTING HELPERS
-// ============================================================
-
-export type DeadlineUrgency = 'completed' | 'overdue' | 'urgent' | 'soon' | 'normal';
-
-export function getDeadlineUrgency(
-  assignment: AssignmentItem,
-  reminderLeadHours = 48,
-  now = new Date()
-): { urgency: DeadlineUrgency; hoursRemaining: number; label: string } {
-  if (assignment.status === 'Completed') {
-    return { urgency: 'completed', hoursRemaining: 0, label: 'Selesai' };
-  }
-
-  const deadlineDate = new Date(assignment.deadline);
-  const diffMs = deadlineDate.getTime() - now.getTime();
-  const hours = diffMs / (1000 * 60 * 60);
-
-  if (hours < 0) {
-    const overdueDays = Math.ceil(Math.abs(hours) / 24);
-    return {
-      urgency: 'overdue',
-      hoursRemaining: hours,
-      label: overdueDays <= 1 ? 'Terlewat hari ini' : `Terlewat ${overdueDays} hari`,
-    };
-  }
-  if (hours <= 24) {
-    const h = Math.max(1, Math.round(hours));
-    return {
-      urgency: 'urgent',
-      hoursRemaining: hours,
-      label: h <= 1 ? '< 1 jam lagi' : `${h} jam lagi`,
-    };
-  }
-  if (hours <= reminderLeadHours) {
-    const d = Math.ceil(hours / 24);
-    return {
-      urgency: 'soon',
-      hoursRemaining: hours,
-      label: `${d} hari lagi`,
-    };
-  }
-
-  const days = Math.ceil(hours / 24);
-  return {
-    urgency: 'normal',
-    hoursRemaining: hours,
-    label: `${days} hari lagi`,
-  };
-}
-
-export function formatIndonesianDate(isoString: string, includeTime = false): string {
-  const date = new Date(isoString);
-  if (Number.isNaN(date.getTime())) return isoString;
-
-  const opts: Intl.DateTimeFormatOptions = {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    ...(includeTime ? { hour: '2-digit', minute: '2-digit' } : {}),
-  };
-  return new Intl.DateTimeFormat('id-ID', opts).format(date);
+  return [...blocks].sort((a, b) => score(a) - score(b)).slice(0, limit);
 }
 
 export function getGreetingByHour(hour = new Date().getHours()): string {
@@ -675,12 +356,4 @@ export function getGreetingByHour(hour = new Date().getHours()): string {
   if (hour >= 11 && hour < 15) return 'Selamat Siang';
   if (hour >= 15 && hour < 18) return 'Selamat Sore';
   return 'Selamat Malam';
-}
-
-export function getElectivesByTrack(track: 'Business Intelligence & Data Analyst' | 'Data Scientist') {
-  return ELECTIVE_COURSES.filter((c) => c.track === track);
-}
-
-export function getDayLabel(day: DayOfWeek): string {
-  return DAYS_OF_WEEK.find((d) => d.value === day)?.label ?? 'Senin';
 }

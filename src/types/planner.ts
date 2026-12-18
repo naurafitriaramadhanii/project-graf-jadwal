@@ -1,14 +1,11 @@
-export type NavPage =
-  | 'dashboard'
-  | 'schedule'
-  | 'courses'
-  | 'assignments'
-  | 'study'
-  | 'journey'
-  | 'progress'
-  | 'settings';
+export type NavPage = 'dashboard' | 'krs' | 'schedule' | 'settings';
 
-export type CourseStatus = 'Not Taken' | 'In Progress' | 'Passed';
+export type DayOfWeek = 1 | 2 | 3 | 4 | 5; // 1 = Senin .. 5 = Jumat
+
+export type AcademicYearId =
+  | '2026/2027 Gasal'
+  | '2025/2026 Genap'
+  | '2025/2026 Gasal';
 
 export type CourseCategory =
   | 'Wajib'
@@ -22,24 +19,6 @@ export type ElectiveTrack =
   | 'Business Intelligence & Data Analyst'
   | 'Data Scientist';
 
-export type StudentTrackPreference = ElectiveTrack | 'Belum Dipilih';
-
-export type AssignmentPriority = 'Low' | 'Medium' | 'High' | 'Urgent';
-
-export type AssignmentStatus = 'To Do' | 'In Progress' | 'Completed';
-
-export type PastelColorKey =
-  | 'lavender'
-  | 'pink'
-  | 'mint'
-  | 'peach'
-  | 'sky'
-  | 'butter'
-  | 'lilac'
-  | 'coral';
-
-export type DayOfWeek = 1 | 2 | 3 | 4 | 5 | 6; // 1 = Senin ... 6 = Sabtu
-
 export interface MasterCourse {
   id: string;
   code: string;
@@ -48,8 +27,8 @@ export interface MasterCourse {
   recommendedSemester: number; // 1..8
   category: CourseCategory;
   track?: ElectiveTrack;
-  prerequisites: string[]; // MasterCourse.id[]
-  prerequisiteLabel?: string; // Exact label from official ITS table
+  prerequisites: string[];
+  prerequisiteLabel?: string;
   silabusUrl?: string;
   rpsUrl?: string;
   handbookLabel?: string;
@@ -68,104 +47,69 @@ export interface MasterLecturer {
   photoUrl: string;
 }
 
-export interface StudentProfile {
-  name: string;
-  nrp: string;
-  activeSemester: number; // 1..8
-  targetTrack: StudentTrackPreference;
-  selectedAgamaId: string; // UG234901 .. UG234906
-  weeklyStudyGoalHours: number;
-  reminderLeadHours: number;
-  motto: string;
+export interface AcademicYearOption {
+  id: AcademicYearId;
+  label: string;
+  parity: 'Gasal' | 'Genap';
+  sourceNote: string;
 }
 
-export interface PersonalCourseRecord {
-  courseId: string;
-  status: CourseStatus;
-  progress: number; // 0..100
-  lecturerId?: string; // Reference to MasterLecturer.id
-  customLecturer?: string; // Manual text when lecturer is outside dept or custom
-  classSection?: string; // e.g., A, B, C
-  room?: string; // e.g., S-102, Lab Komputasi
-  takenSemester?: number; // Override recommendedSemester if taken earlier/later
-  assignedElectiveId?: string; // For elective slots (SD2346-P1, SD2347-P2..P4)
-  notes?: string;
-}
-
-export interface ScheduleItem {
-  id: string;
-  courseId?: string;
-  courseCode: string;
-  courseName: string;
-  lecturer: string; // Empty string if user hasn't configured yet
-  lecturerId?: string;
-  room: string;
-  classSection: string;
+export interface CourseScheduleSlot {
   day: DayOfWeek;
   startTime: string; // "HH:mm"
   endTime: string; // "HH:mm"
-  color: PastelColorKey;
-  semester: number; // 1..8
-  notes?: string;
+  room: string;
+  sessionType: 'Kuliah' | 'Praktikum';
+  note?: string;
 }
 
-export interface AssignmentItem {
+export interface CourseOffering {
+  courseId: string;
+  academicYear: string;
+  lecturers: string[]; // Official ITS lecturers — read-only
+  schedules: CourseScheduleSlot[];
+}
+
+export interface DerivedScheduleBlock {
   id: string;
-  title: string;
-  courseId?: string;
+  courseId: string;
   courseCode: string;
   courseName: string;
-  deadline: string; // ISO local datetime "YYYY-MM-DDTHH:mm"
-  priority: AssignmentPriority;
-  status: AssignmentStatus;
-  description: string;
-  semester: number;
-  completedAt?: string;
-}
-
-export interface StudySessionItem {
-  id: string;
-  courseId?: string;
-  courseCode: string;
-  courseName: string;
-  title: string;
-  date: string; // "YYYY-MM-DD"
-  startTime: string; // "HH:mm"
-  durationMinutes: number;
-  target: string;
-  completed: boolean;
-  completedAt?: string;
-  color: PastelColorKey;
-}
-
-export interface PersonalAchievement {
-  id: string;
-  title: string;
-  description: string;
-  category: 'Akademik' | 'Belajar' | 'Proyek' | 'Personal';
-  achievedAt: string; // "YYYY-MM-DD"
-  badgeColor: PastelColorKey;
-}
-
-export interface PersonalPlannerState {
-  version: number;
-  profile: StudentProfile;
-  courseRecords: Record<string, PersonalCourseRecord>;
-  schedules: ScheduleItem[];
-  assignments: AssignmentItem[];
-  studySessions: StudySessionItem[];
-  nextSemesterPlan: string[]; // MasterCourse.id[]
-  personalAchievements: PersonalAchievement[];
-  customCourses: MasterCourse[];
-  lastUpdated: string;
+  sks: number;
+  recommendedSemester: number;
+  lecturers: string[];
+  day: DayOfWeek;
+  startTime: string;
+  endTime: string;
+  room: string;
+  sessionType: 'Kuliah' | 'Praktikum';
+  note?: string;
 }
 
 export interface ScheduleConflict {
   id: string;
   day: DayOfWeek;
-  scheduleAId: string;
-  scheduleBId: string;
+  blockAId: string;
+  blockBId: string;
+  courseAName: string;
+  courseBName: string;
   overlapStart: string;
   overlapEnd: string;
   overlapMinutes: number;
+}
+
+export interface StudentProfile {
+  name: string;
+  activeSemester: number; // 1..8
+  previousIps: number; // 0.00 .. 4.00 (IPS semester sebelumnya, BUKAN IPK)
+  academicYear: AcademicYearId;
+}
+
+export interface KrsPlannerState {
+  version: number;
+  profile: StudentProfile;
+  selectedCourseIds: string[];
+  submittedCourseIds: string[];
+  submittedAt: string | null;
+  lastUpdated: string;
 }

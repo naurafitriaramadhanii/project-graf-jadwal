@@ -1,416 +1,217 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { createCleanEmptyState, createInitialSampleState } from '../data/sampleData';
-import { localPlannerStorage } from '../services/storage';
+import { createDefaultState, krsStorage } from '../services/storage';
 import type {
-  AssignmentItem,
+  DerivedScheduleBlock,
+  KrsPlannerState,
   MasterCourse,
-  PersonalAchievement,
-  PersonalCourseRecord,
-  PersonalPlannerState,
-  ScheduleItem,
+  ScheduleConflict,
   StudentProfile,
-  StudySessionItem,
 } from '../types/planner';
 import {
-  computeAcademicBadges,
-  computeAcademicStats,
-  computeSemesterSummaries,
+  clampIps,
+  deriveScheduleFromKrs,
   detectScheduleConflicts,
+  getMaxSksFromIps,
+  validateAddCourse,
+  validateKrsSubmission,
 } from '../utils/academicLogic';
 
 interface ToastMessage {
   id: string;
   text: string;
-  tone: 'success' | 'info' | 'warning';
+  tone: 'success' | 'error' | 'info';
 }
 
 interface PlannerContextValue {
-  state: PersonalPlannerState;
-  stats: ReturnType<typeof computeAcademicStats>;
-  semesterSummaries: ReturnType<typeof computeSemesterSummaries>;
-  badges: ReturnType<typeof computeAcademicBadges>;
-  activeConflicts: ReturnType<typeof detectScheduleConflicts>;
+  state: KrsPlannerState;
+  maxSks: number;
+  krsStatus: ReturnType<typeof validateKrsSubmission>;
+  scheduleBlocks: DerivedScheduleBlock[];
+  unscheduledCourses: MasterCourse[];
+  conflicts: ScheduleConflict[];
+  hasUnsavedKrsChanges: boolean;
   toasts: ToastMessage[];
   pushToast: (text: string, tone?: ToastMessage['tone']) => void;
   dismissToast: (id: string) => void;
 
-  // Profile & Semester
+  // Profile / Settings
   updateProfile: (patch: Partial<StudentProfile>) => void;
-  setActiveSemester: (semester: number) => void;
 
-  // Course Records
-  updateCourseRecord: (courseId: string, patch: Partial<PersonalCourseRecord>) => void;
-  bulkMarkSemesterStatus: (semester: number, status: PersonalCourseRecord['status']) => void;
-  addCustomCourse: (course: MasterCourse) => void;
-  deleteCustomCourse: (courseId: string) => void;
-
-  // Schedule CRUD
-  addSchedule: (item: Omit<ScheduleItem, 'id'>) => void;
-  updateSchedule: (id: string, patch: Partial<ScheduleItem>) => void;
-  deleteSchedule: (id: string) => void;
-
-  // Assignments CRUD
-  addAssignment: (item: Omit<AssignmentItem, 'id'>) => void;
-  updateAssignment: (id: string, patch: Partial<AssignmentItem>) => void;
-  deleteAssignment: (id: string) => void;
-
-  // Study Sessions CRUD
-  addStudySession: (item: Omit<StudySessionItem, 'id'>) => void;
-  updateStudySession: (id: string, patch: Partial<StudySessionItem>) => void;
-  toggleStudySessionComplete: (id: string) => void;
-  deleteStudySession: (id: string) => void;
-
-  // Next Semester Plan
-  toggleNextSemesterCourse: (courseId: string) => void;
-  setNextSemesterPlan: (courseIds: string[]) => void;
-
-  // Personal Achievements
-  addPersonalAchievement: (item: Omit<PersonalAchievement, 'id'>) => void;
-  deletePersonalAchievement: (id: string) => void;
-
-  // Storage management
-  resetToSampleData: () => void;
-  clearPersonalData: () => void;
-  replaceAllState: (next: PersonalPlannerState) => void;
+  // KRS Operations (strict IPS-based SKS limit enforcement)
+  toggleCourseSelection: (courseId: string) => { ok: boolean; error?: string };
+  removeCourseSelection: (courseId: string) => void;
+  clearSelection: () => void;
+  submitKrs: () => { ok: boolean; error?: string };
+  resetToDefault: () => void;
 }
 
 const PlannerContext = createContext<PlannerContextValue | null>(null);
 
-function makeId(prefix: string): string {
-  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+function makeToastId(): string {
+  return `t-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
 }
 
 export const PlannerProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<PersonalPlannerState>(() => localPlannerStorage.load());
+  const [state, setState] = useState<KrsPlannerState>(() => krsStorage.load());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   useEffect(() => {
-    localPlannerStorage.save(state);
+    krsStorage.save(state);
   }, [state]);
 
   const pushToast = (text: string, tone: ToastMessage['tone'] = 'success') => {
-    const id = makeId('toast');
+    const id = makeToastId();
     setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
+    }, 3600);
   };
 
   const dismissToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
-  const updateProfile = (patch: Partial<StudentProfile>) => {
-    setState((prev) => ({
-      ...prev,
-      profile: { ...prev.profile, ...patch },
-    }));
-  };
+  const maxSks = useMemo(() => getMaxSksFromIps(state.profile.previousIps), [state.profile.previousIps]);
 
-  const setActiveSemester = (semester: number) => {
-    const clamped = Math.min(8, Math.max(1, semester));
-    setState((prev) => ({
-      ...prev,
-      profile: { ...prev.profile, activeSemester: clamped },
-    }));
-    pushToast(`Beralih ke Semester ${clamped}`, 'info');
-  };
-
-  const updateCourseRecord = (courseId: string, patch: Partial<PersonalCourseRecord>) => {
-    setState((prev) => {
-      const existing = prev.courseRecords[courseId] ?? {
-        courseId,
-        status: 'Not Taken' as const,
-        progress: 0,
-      };
-      const nextStatus = patch.status ?? existing.status;
-      let nextProgress = patch.progress ?? existing.progress;
-      if (patch.status === 'Passed' && patch.progress === undefined) {
-        nextProgress = 100;
-      } else if (patch.status === 'Not Taken' && patch.progress === undefined) {
-        nextProgress = 0;
-      }
-
-      return {
-        ...prev,
-        courseRecords: {
-          ...prev.courseRecords,
-          [courseId]: {
-            ...existing,
-            ...patch,
-            status: nextStatus,
-            progress: Math.min(100, Math.max(0, nextProgress)),
-          },
-        },
-      };
-    });
-  };
-
-  const bulkMarkSemesterStatus = (
-    semester: number,
-    status: PersonalCourseRecord['status']
-  ) => {
-    setState((prev) => {
-      const updated = { ...prev.courseRecords };
-      for (const [id, rec] of Object.entries(updated)) {
-        if ((rec.takenSemester ?? 0) === semester) {
-          updated[id] = {
-            ...rec,
-            status,
-            progress: status === 'Passed' ? 100 : status === 'Not Taken' ? 0 : Math.max(rec.progress, 25),
-          };
-        }
-      }
-      return { ...prev, courseRecords: updated };
-    });
-    pushToast(`Status mata kuliah Semester ${semester} diperbarui ke ${status}`);
-  };
-
-  const addCustomCourse = (course: MasterCourse) => {
-    setState((prev) => ({
-      ...prev,
-      customCourses: [...prev.customCourses, course],
-      courseRecords: {
-        ...prev.courseRecords,
-        [course.id]: {
-          courseId: course.id,
-          status: 'In Progress',
-          progress: 0,
-          takenSemester: course.recommendedSemester,
-        },
-      },
-    }));
-    pushToast(`Mata kuliah "${course.name}" ditambahkan`);
-  };
-
-  const deleteCustomCourse = (courseId: string) => {
-    setState((prev) => {
-      const nextRecords = { ...prev.courseRecords };
-      delete nextRecords[courseId];
-      return {
-        ...prev,
-        customCourses: prev.customCourses.filter((c) => c.id !== courseId),
-        courseRecords: nextRecords,
-      };
-    });
-    pushToast('Mata kuliah kustom dihapus', 'info');
-  };
-
-  const addSchedule = (item: Omit<ScheduleItem, 'id'>) => {
-    setState((prev) => ({
-      ...prev,
-      schedules: [...prev.schedules, { ...item, id: makeId('sch') }],
-    }));
-    pushToast(`Jadwal "${item.courseName}" ditambahkan`);
-  };
-
-  const updateSchedule = (id: string, patch: Partial<ScheduleItem>) => {
-    setState((prev) => ({
-      ...prev,
-      schedules: prev.schedules.map((s) => (s.id === id ? { ...s, ...patch } : s)),
-    }));
-    pushToast('Jadwal berhasil diperbarui');
-  };
-
-  const deleteSchedule = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      schedules: prev.schedules.filter((s) => s.id !== id),
-    }));
-    pushToast('Jadwal dihapus', 'info');
-  };
-
-  const addAssignment = (item: Omit<AssignmentItem, 'id'>) => {
-    setState((prev) => ({
-      ...prev,
-      assignments: [
-        {
-          ...item,
-          id: makeId('asg'),
-          completedAt: item.status === 'Completed' ? new Date().toISOString() : undefined,
-        },
-        ...prev.assignments,
-      ],
-    }));
-    pushToast(`Tugas "${item.title}" ditambahkan`);
-  };
-
-  const updateAssignment = (id: string, patch: Partial<AssignmentItem>) => {
-    setState((prev) => ({
-      ...prev,
-      assignments: prev.assignments.map((a) => {
-        if (a.id !== id) return a;
-        const nextStatus = patch.status ?? a.status;
-        return {
-          ...a,
-          ...patch,
-          completedAt:
-            nextStatus === 'Completed'
-              ? a.completedAt ?? new Date().toISOString()
-              : undefined,
-        };
-      }),
-    }));
-    pushToast('Tugas berhasil diperbarui');
-  };
-
-  const deleteAssignment = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      assignments: prev.assignments.filter((a) => a.id !== id),
-    }));
-    pushToast('Tugas dihapus', 'info');
-  };
-
-  const addStudySession = (item: Omit<StudySessionItem, 'id'>) => {
-    setState((prev) => ({
-      ...prev,
-      studySessions: [
-        {
-          ...item,
-          id: makeId('sty'),
-          completedAt: item.completed ? new Date().toISOString() : undefined,
-        },
-        ...prev.studySessions,
-      ],
-    }));
-    pushToast(`Sesi belajar "${item.title}" dijadwalkan`);
-  };
-
-  const updateStudySession = (id: string, patch: Partial<StudySessionItem>) => {
-    setState((prev) => ({
-      ...prev,
-      studySessions: prev.studySessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
-    }));
-    pushToast('Sesi belajar diperbarui');
-  };
-
-  const toggleStudySessionComplete = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      studySessions: prev.studySessions.map((s) => {
-        if (s.id !== id) return s;
-        const completed = !s.completed;
-        return {
-          ...s,
-          completed,
-          completedAt: completed ? new Date().toISOString() : undefined,
-        };
-      }),
-    }));
-  };
-
-  const deleteStudySession = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      studySessions: prev.studySessions.filter((s) => s.id !== id),
-    }));
-    pushToast('Sesi belajar dihapus', 'info');
-  };
-
-  const toggleNextSemesterCourse = (courseId: string) => {
-    setState((prev) => {
-      const exists = prev.nextSemesterPlan.includes(courseId);
-      return {
-        ...prev,
-        nextSemesterPlan: exists
-          ? prev.nextSemesterPlan.filter((id) => id !== courseId)
-          : [...prev.nextSemesterPlan, courseId],
-      };
-    });
-  };
-
-  const setNextSemesterPlan = (courseIds: string[]) => {
-    setState((prev) => ({ ...prev, nextSemesterPlan: courseIds }));
-  };
-
-  const addPersonalAchievement = (item: Omit<PersonalAchievement, 'id'>) => {
-    setState((prev) => ({
-      ...prev,
-      personalAchievements: [{ ...item, id: makeId('ach') }, ...prev.personalAchievements],
-    }));
-    pushToast(`Pencapaian "${item.title}" ditambahkan!`);
-  };
-
-  const deletePersonalAchievement = (id: string) => {
-    setState((prev) => ({
-      ...prev,
-      personalAchievements: prev.personalAchievements.filter((a) => a.id !== id),
-    }));
-    pushToast('Pencapaian dihapus', 'info');
-  };
-
-  const resetToSampleData = () => {
-    const fresh = createInitialSampleState();
-    setState(fresh);
-    pushToast('Data sample berhasil dipulihkan', 'info');
-  };
-
-  const clearPersonalData = () => {
-    const clean = createCleanEmptyState(state.profile.activeSemester);
-    setState(clean);
-    pushToast('Semua data personal dibersihkan. Siap diisi dari awal!', 'info');
-  };
-
-  const replaceAllState = (next: PersonalPlannerState) => {
-    setState(next);
-    pushToast('Data berhasil diimpor dan tersimpan');
-  };
-
-  const stats = useMemo(() => computeAcademicStats(state), [state]);
-  const semesterSummaries = useMemo(
-    () => computeSemesterSummaries(state.courseRecords),
-    [state.courseRecords]
+  const krsStatus = useMemo(
+    () => validateKrsSubmission(state.selectedCourseIds, state.profile.previousIps),
+    [state.selectedCourseIds, state.profile.previousIps]
   );
-  const badges = useMemo(() => computeAcademicBadges(stats), [stats]);
-  const activeConflicts = useMemo(() => {
-    const semSchedules = state.schedules.filter(
-      (s) => s.semester === state.profile.activeSemester
-    );
-    return detectScheduleConflicts(semSchedules);
-  }, [state.schedules, state.profile.activeSemester]);
 
-  const value: PlannerContextValue = {
-    state,
-    stats,
-    semesterSummaries,
-    badges,
-    activeConflicts,
-    toasts,
-    pushToast,
-    dismissToast,
-    updateProfile,
-    setActiveSemester,
-    updateCourseRecord,
-    bulkMarkSemesterStatus,
-    addCustomCourse,
-    deleteCustomCourse,
-    addSchedule,
-    updateSchedule,
-    deleteSchedule,
-    addAssignment,
-    updateAssignment,
-    deleteAssignment,
-    addStudySession,
-    updateStudySession,
-    toggleStudySessionComplete,
-    deleteStudySession,
-    toggleNextSemesterCourse,
-    setNextSemesterPlan,
-    addPersonalAchievement,
-    deletePersonalAchievement,
-    resetToSampleData,
-    clearPersonalData,
-    replaceAllState,
+  const { blocks: scheduleBlocks, unscheduledCourses } = useMemo(
+    () => deriveScheduleFromKrs(state.selectedCourseIds, state.profile.academicYear),
+    [state.selectedCourseIds, state.profile.academicYear]
+  );
+
+  const conflicts = useMemo(
+    () => detectScheduleConflicts(scheduleBlocks),
+    [scheduleBlocks]
+  );
+
+  const hasUnsavedKrsChanges = useMemo(() => {
+    const a = [...state.selectedCourseIds].sort().join(',');
+    const b = [...state.submittedCourseIds].sort().join(',');
+    return a !== b;
+  }, [state.selectedCourseIds, state.submittedCourseIds]);
+
+  const updateProfile = (patch: Partial<StudentProfile>) => {
+    setState((prev) => {
+      const nextIps =
+        patch.previousIps !== undefined ? clampIps(patch.previousIps) : prev.profile.previousIps;
+      const nextSem =
+        patch.activeSemester !== undefined
+          ? Math.min(8, Math.max(1, Math.round(patch.activeSemester)))
+          : prev.profile.activeSemester;
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          ...patch,
+          previousIps: nextIps,
+          activeSemester: nextSem,
+        },
+      };
+    });
   };
 
-  return <PlannerContext.Provider value={value}>{children}</PlannerContext.Provider>;
+  const toggleCourseSelection = (courseId: string): { ok: boolean; error?: string } => {
+    const alreadySelected = state.selectedCourseIds.includes(courseId);
+    if (alreadySelected) {
+      setState((prev) => ({
+        ...prev,
+        selectedCourseIds: prev.selectedCourseIds.filter((id) => id !== courseId),
+      }));
+      pushToast('Mata kuliah dihapus dari daftar KRS', 'info');
+      return { ok: true };
+    }
+
+    const check = validateAddCourse(
+      state.selectedCourseIds,
+      courseId,
+      state.profile.previousIps
+    );
+
+    if (!check.allowed) {
+      pushToast(check.reason ?? 'Melebihi batas maksimal SKS!', 'error');
+      return { ok: false, error: check.reason };
+    }
+
+    setState((prev) => ({
+      ...prev,
+      selectedCourseIds: [...prev.selectedCourseIds, courseId],
+    }));
+    pushToast(`Mata kuliah ditambahkan (${check.projectedSks}/${check.maxSks} SKS)`, 'success');
+    return { ok: true };
+  };
+
+  const removeCourseSelection = (courseId: string) => {
+    setState((prev) => ({
+      ...prev,
+      selectedCourseIds: prev.selectedCourseIds.filter((id) => id !== courseId),
+    }));
+    pushToast('Mata kuliah dihapus dari KRS', 'info');
+  };
+
+  const clearSelection = () => {
+    setState((prev) => ({
+      ...prev,
+      selectedCourseIds: [],
+    }));
+    pushToast('Daftar pilihan KRS dikosongkan', 'info');
+  };
+
+  const submitKrs = (): { ok: boolean; error?: string } => {
+    const check = validateKrsSubmission(state.selectedCourseIds, state.profile.previousIps);
+    if (!check.canSubmit) {
+      pushToast(check.reason ?? 'KRS tidak valid untuk disubmit', 'error');
+      return { ok: false, error: check.reason };
+    }
+
+    setState((prev) => ({
+      ...prev,
+      submittedCourseIds: [...prev.selectedCourseIds],
+      submittedAt: new Date().toISOString(),
+    }));
+    pushToast(
+      `KRS berhasil disubmit (${check.totalSks} / ${check.maxSks} SKS)! Jadwal kuliah telah diperbarui.`,
+      'success'
+    );
+    return { ok: true };
+  };
+
+  const resetToDefault = () => {
+    setState(createDefaultState());
+    pushToast('Data berhasil dikembalikan ke pengaturan awal', 'info');
+  };
+
+  return (
+    <PlannerContext.Provider
+      value={{
+        state,
+        maxSks,
+        krsStatus,
+        scheduleBlocks,
+        unscheduledCourses,
+        conflicts,
+        hasUnsavedKrsChanges,
+        toasts,
+        pushToast,
+        dismissToast,
+        updateProfile,
+        toggleCourseSelection,
+        removeCourseSelection,
+        clearSelection,
+        submitKrs,
+        resetToDefault,
+      }}
+    >
+      {children}
+    </PlannerContext.Provider>
+  );
 };
 
 export function usePlanner(): PlannerContextValue {
   const ctx = useContext(PlannerContext);
-  if (!ctx) {
-    throw new Error('usePlanner must be used inside PlannerProvider');
-  }
+  if (!ctx) throw new Error('usePlanner must be used inside PlannerProvider');
   return ctx;
 }

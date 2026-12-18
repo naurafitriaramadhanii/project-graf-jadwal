@@ -1,26 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Layout } from './components/Layout';
-import { AcademicJourneyPage } from './pages/AcademicJourneyPage';
-import { AssignmentsPage } from './pages/AssignmentsPage';
-import { CoursesPage } from './pages/CoursesPage';
 import { DashboardPage } from './pages/DashboardPage';
-import { ProgressPage } from './pages/ProgressPage';
+import { KrsPage } from './pages/KrsPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { SettingsPage } from './pages/SettingsPage';
-import { StudyPlannerPage } from './pages/StudyPlannerPage';
 import { PlannerProvider } from './store/plannerStore';
 import type { NavPage } from './types/planner';
 
-const VALID_PAGES: NavPage[] = [
-  'dashboard',
-  'schedule',
-  'courses',
-  'assignments',
-  'study',
-  'journey',
-  'progress',
-  'settings',
-];
+const VALID_PAGES: NavPage[] = ['dashboard', 'krs', 'schedule', 'settings'];
 
 function getInitialPageFromHash(): NavPage {
   const hash = window.location.hash.replace(/^#\/?/, '') as NavPage;
@@ -43,16 +30,16 @@ class ErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center p-6">
-          <div className="max-w-md w-full pastel-card rounded-3xl p-6 text-center space-y-3">
-            <h1 className="font-display text-xl font-extrabold text-[#211D33]">
+        <div className="min-h-screen flex items-center justify-center p-6 bg-[#EEF5E4]">
+          <div className="max-w-md w-full flat-card p-6 text-center space-y-3">
+            <h1 className="font-display text-xl font-extrabold text-[#181B18]">
               Terjadi kendala tampilan
             </h1>
-            <p className="text-xs text-[#6E6887]">{this.state.message}</p>
+            <p className="text-xs text-[#6C766A]">{this.state.message}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-4 py-2 rounded-2xl bg-[#7C5CFA] text-white text-xs font-bold cursor-pointer"
+              className="px-5 py-2.5 rounded-full bg-[#181B18] text-[#A2CA56] text-xs font-extrabold cursor-pointer"
             >
               Muat Ulang Halaman
             </button>
@@ -85,18 +72,10 @@ function PlannerShell() {
     switch (page) {
       case 'dashboard':
         return <DashboardPage onNavigate={handleNavigate} />;
+      case 'krs':
+        return <KrsPage />;
       case 'schedule':
-        return <SchedulePage />;
-      case 'courses':
-        return <CoursesPage />;
-      case 'assignments':
-        return <AssignmentsPage />;
-      case 'study':
-        return <StudyPlannerPage />;
-      case 'journey':
-        return <AcademicJourneyPage />;
-      case 'progress':
-        return <ProgressPage />;
+        return <SchedulePage onNavigate={handleNavigate} />;
       case 'settings':
         return <SettingsPage />;
       default:

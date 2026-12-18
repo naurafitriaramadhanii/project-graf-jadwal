@@ -1,44 +1,30 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
-  Award,
-  BookOpen,
+  ArrowUpRight,
   CalendarDays,
+  Check,
   CheckCircle2,
-  Circle,
+  ClipboardCheck,
   Clock,
-  Flame,
-  GraduationCap,
+  Lock,
   MapPin,
-  Plus,
-  Sparkles,
+  SlidersHorizontal,
   User,
 } from 'lucide-react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import { EmptyStateIllustration, HeroStudyIllustration } from '../components/Illustrations';
-import { CORE_CURRICULUM_COURSES } from '../data/itsCurriculum';
-import { getLecturerById } from '../data/itsLecturers';
+import { EmptyScheduleIllustration, FlatGeoIllustration } from '../components/Illustrations';
+import { MASTER_COURSE_MAP } from '../data/itsCurriculum';
 import { usePlanner } from '../store/plannerStore';
-import type { DayOfWeek, NavPage } from '../types/planner';
+import type { NavPage } from '../types/planner';
 import {
-  DAYS_OF_WEEK,
-  PASTEL_PALETTE,
-  computeWeeklyStudySeries,
-  formatIndonesianDate,
-  getConflictingScheduleIds,
+  IPS_SKS_RULES,
+  WEEKDAYS,
+  formatIpsId,
+  getConflictingBlockIds,
   getDayLabel,
-  getDeadlineUrgency,
   getGreetingByHour,
-  timeToMinutes,
+  getIpsRuleTier,
+  getUpcomingSchedules,
 } from '../utils/academicLogic';
 
 interface DashboardPageProps {
@@ -46,628 +32,490 @@ interface DashboardPageProps {
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate }) => {
-  const { state, stats, badges, activeConflicts, updateAssignment } = usePlanner();
-
-  const jsDay = new Date().getDay(); // 0=Sun..6=Sat
-  const defaultDay: DayOfWeek = jsDay >= 1 && jsDay <= 6 ? (jsDay as DayOfWeek) : 1;
-  const [selectedDay, setSelectedDay] = useState<DayOfWeek>(defaultDay);
-
-  const conflictIds = useMemo(() => getConflictingScheduleIds(activeConflicts), [activeConflicts]);
-
-  const daySchedules = useMemo(() => {
-    return state.schedules
-      .filter((s) => s.semester === state.profile.activeSemester && s.day === selectedDay)
-      .sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-  }, [state.schedules, state.profile.activeSemester, selectedDay]);
-
-  const upcomingAssignments = useMemo(() => {
-    return [...state.assignments]
-      .filter((a) => a.status !== 'Completed')
-      .sort((a, b) => new Date(a.deadline).getTime() - new Date(b.deadline).getTime())
-      .slice(0, 5);
-  }, [state.assignments]);
-
-  const activeSemesterCourses = useMemo(() => {
-    return CORE_CURRICULUM_COURSES.filter((c) => {
-      const rec = state.courseRecords[c.id];
-      const sem = rec?.takenSemester ?? c.recommendedSemester;
-      return sem === state.profile.activeSemester;
-    });
-  }, [state.courseRecords, state.profile.activeSemester]);
-
-  const weeklySeries = useMemo(
-    () => computeWeeklyStudySeries(state.studySessions),
-    [state.studySessions]
-  );
-
-  const weeklyGoalPct = Math.min(
-    100,
-    Math.round((stats.weeklyStudyHours / Math.max(1, state.profile.weeklyStudyGoalHours)) * 100)
-  );
+  const {
+    state,
+    maxSks,
+    krsStatus,
+    scheduleBlocks,
+    unscheduledCourses,
+    conflicts,
+    hasUnsavedKrsChanges,
+  } = usePlanner();
 
   const greeting = getGreetingByHour();
-  const todayLabel = new Intl.DateTimeFormat('id-ID', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  }).format(new Date());
+  const activeTier = getIpsRuleTier(state.profile.previousIps);
+  const conflictIds = useMemo(() => getConflictingBlockIds(conflicts), [conflicts]);
+  const upcomingSchedules = useMemo(
+    () => getUpcomingSchedules(scheduleBlocks, new Date(), 4),
+    [scheduleBlocks]
+  );
 
-  const unlockedBadgesCount = badges.filter((b) => b.unlocked).length;
+  const selectedCourses = useMemo(
+    () =>
+      state.selectedCourseIds
+        .map((id) => MASTER_COURSE_MAP[id])
+        .filter((c): c is NonNullable<typeof c> => Boolean(c)),
+    [state.selectedCourseIds]
+  );
+
+  const initials = useMemo(() => {
+    const parts = state.profile.name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'SD';
+    return parts
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() ?? '')
+      .join('');
+  }, [state.profile.name]);
 
   return (
     <div className="space-y-6">
-      {/* ==================== HERO GREETING BANNER ==================== */}
-      <section className="soft-gradient-hero rounded-3xl p-6 sm:p-8 border border-[#E7DCFF] shadow-sm relative overflow-hidden">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
-          <div className="space-y-3 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/85 text-xs font-bold text-[#6441EC] shadow-2xs">
-                <Sparkles className="w-3.5 h-3.5" />
-                Semester {state.profile.activeSemester} • S1 Sains Data ITS
-              </span>
-              <span className="px-3 py-1 rounded-full bg-white/75 text-xs font-semibold text-[#5A5278]">
-                {todayLabel}
-              </span>
-              {state.profile.targetTrack !== 'Belum Dipilih' && (
-                <span className="px-3 py-1 rounded-full bg-[#DCF8EC]/90 text-xs font-bold text-[#157A58]">
-                  Track: {state.profile.targetTrack}
-                </span>
-              )}
-            </div>
-
-            <div>
-              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#211D33] tracking-tight">
-                {greeting}, {state.profile.name}!
-              </h1>
-              <p className="text-sm text-[#575074] mt-1.5 leading-relaxed">
-                {state.profile.motto || 'Atur jadwal kuliah, tugas, dan target belajar S1 Sains Data ITS dengan tenang.'}
-                {state.profile.nrp ? (
-                  <span className="ml-2 inline-block text-xs font-semibold px-2 py-0.5 rounded-lg bg-white/70 text-[#5B4EA3]">
-                    NRP {state.profile.nrp}
-                  </span>
-                ) : null}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => onNavigate('schedule')}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#211D33] text-white text-xs font-bold shadow-sm hover:bg-[#332C4E] transition cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Kelola Jadwal
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('assignments')}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/90 text-[#211D33] border border-[#E2D8F9] text-xs font-bold hover:bg-white transition cursor-pointer"
-              >
-                Lihat Tugas ({upcomingAssignments.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('journey')}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/70 text-[#5D3FE0] text-xs font-bold hover:bg-white transition cursor-pointer"
-              >
-                Kurikulum 2023–2028
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+      {/* ==================== TOP PROFILE & GREETING BAR (TODU FLAT HEADER) ==================== */}
+      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-13 h-13 rounded-full bg-[#181B18] text-[#A2CA56] font-display font-extrabold text-base flex items-center justify-center shrink-0 border-2 border-[#A2CA56]">
+            {initials}
           </div>
-
-          <div className="hidden md:flex items-center justify-center shrink-0">
-            <HeroStudyIllustration className="w-52 h-40" />
+          <div>
+            <p className="text-xs font-bold text-[#6C766A]">{greeting}</p>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#181B18] tracking-tight leading-tight">
+              {state.profile.name}
+            </h1>
+            <p className="text-xs font-semibold text-[#5E685C] mt-0.5">
+              S1 Sains Data ITS • {state.profile.academicYear}
+            </p>
           </div>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => onNavigate('krs')}
+            className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#181B18] text-white text-xs font-extrabold hover:bg-[#2B302B] transition cursor-pointer"
+          >
+            <ClipboardCheck className="w-4 h-4 text-[#A2CA56]" />
+            Susun KRS
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('settings')}
+            className="inline-flex items-center gap-1.5 px-4 py-3 rounded-full bg-white border-2 border-[#DFEAD0] text-[#181B18] text-xs font-bold hover:border-[#A2CA56] transition cursor-pointer"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Ubah IPS
+          </button>
         </div>
       </section>
 
-      {/* ==================== CONFLICT ALERT BANNER (IF ANY) ==================== */}
-      {activeConflicts.length > 0 && (
-        <div className="rounded-2xl bg-[#FFF0F3] border border-[#FFC4D4] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start sm:items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-[#FFE0E8] text-[#C82850] flex items-center justify-center shrink-0">
+      {/* ==================== ALERT BANNER IF SKS OVER LIMIT OR CONFLICT ==================== */}
+      {(krsStatus.isOverLimit || conflicts.length > 0) && (
+        <div className="rounded-[24px] bg-[#FFEAEA] border-2 border-[#E84B4B] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <span className="w-9 h-9 rounded-full bg-[#E84B4B] text-white flex items-center justify-center shrink-0">
               <AlertTriangle className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="text-sm font-bold text-[#9C1D3D]">
-                Terdeteksi {activeConflicts.length} bentrok jadwal di Semester{' '}
-                {state.profile.activeSemester}!
-              </p>
-              <p className="text-xs text-[#A3425B]">
-                Sistem graf konflik otomatis menemukan jadwal kuliah yang tumpang tindih.
-              </p>
+            </span>
+            <div className="space-y-0.5">
+              {krsStatus.isOverLimit && (
+                <p className="text-sm font-extrabold text-[#9E1A1A]">
+                  Total SKS ({krsStatus.totalSks} SKS) melebihi batas maksimal {maxSks} SKS dari IPS{' '}
+                  {formatIpsId(state.profile.previousIps)}!
+                </p>
+              )}
+              {conflicts.length > 0 && (
+                <p className="text-xs font-bold text-[#A82727]">
+                  Terdeteksi {conflicts.length} bentrok jadwal kuliah pada mata kuliah yang dipilih.
+                </p>
+              )}
             </div>
           </div>
           <button
             type="button"
-            onClick={() => onNavigate('schedule')}
-            className="px-4 py-2 rounded-xl bg-[#D93860] text-white text-xs font-bold hover:bg-[#BC294E] transition self-start sm:self-auto cursor-pointer"
+            onClick={() => onNavigate(krsStatus.isOverLimit ? 'krs' : 'schedule')}
+            className="px-4 py-2 rounded-full bg-[#E84B4B] text-white text-xs font-extrabold hover:bg-[#CC3838] transition shrink-0 self-start sm:self-auto cursor-pointer"
           >
-            Perbaiki Sekarang
+            {krsStatus.isOverLimit ? 'Sesuaikan KRS' : 'Lihat Bentrok'}
           </button>
         </div>
       )}
 
-      {/* ==================== 4 KPI METRIC CARDS ==================== */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      {/* ==================== TODU SIGNATURE ROW: 3 BOLD KPI BLOCKS + SENIN-JUMAT STRIP ==================== */}
+      <section className="grid grid-cols-1 md:grid-cols-12 gap-4">
+        {/* Card 1: IPS Semester Lalu (Matcha Hero Card) */}
         <button
           type="button"
-          onClick={() => onNavigate('courses')}
-          className="pastel-card pastel-card-hover rounded-3xl p-5 text-left cursor-pointer"
+          onClick={() => onNavigate('settings')}
+          className="md:col-span-4 flat-card-matcha p-5 text-left flex flex-col justify-between min-h-[172px] group cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="w-11 h-11 rounded-2xl bg-[#EDE6FF] text-[#6441EC] flex items-center justify-center">
-              <BookOpen className="w-5 h-5" />
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[#181B18]/75">
+              IPS Semester Lalu
             </span>
-            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#F4F0FF] text-[#6441EC]">
-              Semester {state.profile.activeSemester}
+            <span className="w-8 h-8 rounded-full bg-[#181B18] text-white flex items-center justify-center group-hover:scale-105 transition">
+              <ArrowUpRight className="w-4 h-4" />
             </span>
           </div>
-          <p className="mt-4 text-xs font-semibold text-[#787194]">Mata Kuliah &amp; SKS Aktif</p>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-display text-2xl font-extrabold text-[#211D33]">
-              {stats.activeSemesterCoursesCount} MK
-            </span>
-            <span className="text-sm font-bold text-[#6441EC]">{stats.activeSemesterSks} SKS</span>
-          </div>
-          <p className="mt-2 text-[11px] text-[#787194]">
-            {stats.inProgressCoursesCount} sedang ditempuh keseluruhan
-          </p>
-        </button>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('journey')}
-          className="pastel-card pastel-card-hover rounded-3xl p-5 text-left cursor-pointer"
-        >
-          <div className="flex items-center justify-between">
-            <span className="w-11 h-11 rounded-2xl bg-[#DCF8EC] text-[#157A58] flex items-center justify-center">
-              <GraduationCap className="w-5 h-5" />
-            </span>
-            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#EBFBF4] text-[#157A58]">
-              {stats.completionPercent}% Lulus
-            </span>
-          </div>
-          <p className="mt-4 text-xs font-semibold text-[#787194]">Total SKS Diselesaikan</p>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="font-display text-2xl font-extrabold text-[#211D33]">
-              {stats.completedSks}
-            </span>
-            <span className="text-xs font-semibold text-[#787194]">
-              / {stats.totalGraduationSks} SKS
-            </span>
-          </div>
-          <div className="mt-2.5 h-2 rounded-full bg-[#EDF2F0] overflow-hidden">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#25B383] to-[#6EE7B7]"
-              style={{ width: `${stats.completionPercent}%` }}
-            />
+          <div className="mt-4">
+            <p className="font-display text-5xl font-extrabold text-[#181B18] tracking-tight">
+              {formatIpsId(state.profile.previousIps)}
+            </p>
+            <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-[#181B18] text-[#A2CA56]">
+                {activeTier.label}
+              </span>
+              <span className="text-[11px] font-bold text-[#181B18]/80">
+                Acuan batas SKS
+              </span>
+            </div>
           </div>
         </button>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('assignments')}
-          className="pastel-card pastel-card-hover rounded-3xl p-5 text-left cursor-pointer"
-        >
-          <div className="flex items-center justify-between">
-            <span className="w-11 h-11 rounded-2xl bg-[#FFE5F0] text-[#CC367D] flex items-center justify-center">
-              <CheckCircle2 className="w-5 h-5" />
+        {/* Card 2: Maksimal SKS (Obsidian Charcoal Card) */}
+        <div className="md:col-span-4 flat-card-dark p-5 flex flex-col justify-between min-h-[172px] relative overflow-hidden">
+          <div className="flex items-center justify-between relative z-10">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-white/70">
+              Maksimal SKS
             </span>
-            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FFF0F6] text-[#CC367D]">
-              {stats.assignmentCompletionRate}% Selesai
+            <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-white/10 text-[#A2CA56]">
+              Otomatis dari IPS
             </span>
           </div>
-          <p className="mt-4 text-xs font-semibold text-[#787194]">Tugas &amp; Deadline</p>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="font-display text-2xl font-extrabold text-[#211D33]">
-              {upcomingAssignments.length}
-            </span>
-            <span className="text-xs font-semibold text-[#787194]">
-              aktif • {stats.completedAssignments} tuntas
-            </span>
-          </div>
-          <p className="mt-2 text-[11px] text-[#787194]">
-            Pengingat otomatis &le; {state.profile.reminderLeadHours} jam
-          </p>
-        </button>
 
+          <div className="mt-4 relative z-10">
+            <div className="flex items-baseline gap-2">
+              <p className="font-display text-5xl font-extrabold text-white tracking-tight">
+                {maxSks}
+              </p>
+              <span className="font-display text-lg font-bold text-[#A2CA56]">SKS</span>
+            </div>
+            <p className="text-xs text-white/65 mt-2">
+              {krsStatus.isOverLimit
+                ? `Kelebihan ${krsStatus.overBySks} SKS dari batas`
+                : `Sisa kuota tersedia: ${krsStatus.remainingSks} SKS`}
+            </p>
+          </div>
+        </div>
+
+        {/* Card 3: Total SKS Dipilih (Pure White Card) */}
         <button
           type="button"
-          onClick={() => onNavigate('study')}
-          className="pastel-card pastel-card-hover rounded-3xl p-5 text-left cursor-pointer"
+          onClick={() => onNavigate('krs')}
+          className="md:col-span-4 flat-card flat-card-interactive p-5 text-left flex flex-col justify-between min-h-[172px] cursor-pointer"
         >
           <div className="flex items-center justify-between">
-            <span className="w-11 h-11 rounded-2xl bg-[#FFEAD6] text-[#C85C16] flex items-center justify-center">
-              <Flame className="w-5 h-5" />
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[#6C766A]">
+              Total SKS Dipilih
             </span>
-            <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FFF3E8] text-[#C85C16]">
-              {stats.learningStreakDays} Hari Streak
+            <span
+              className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full inline-flex items-center gap-1 ${
+                krsStatus.isOverLimit
+                  ? 'bg-[#FFEAEA] text-[#C62828]'
+                  : hasUnsavedKrsChanges
+                  ? 'bg-[#FFF5DC] text-[#9A6A00]'
+                  : 'bg-[#E5F1CD] text-[#354E14]'
+              }`}
+            >
+              {krsStatus.isOverLimit ? (
+                <>
+                  <Lock className="w-3 h-3" /> Melebihi Batas
+                </>
+              ) : hasUnsavedKrsChanges ? (
+                'Draft KRS'
+              ) : (
+                <>
+                  <CheckCircle2 className="w-3 h-3" /> Tersimpan
+                </>
+              )}
             </span>
           </div>
-          <p className="mt-4 text-xs font-semibold text-[#787194]">Belajar Minggu Ini</p>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="font-display text-2xl font-extrabold text-[#211D33]">
-              {stats.weeklyStudyHours}j
-            </span>
-            <span className="text-xs font-semibold text-[#787194]">
-              / {state.profile.weeklyStudyGoalHours}j target ({weeklyGoalPct}%)
-            </span>
-          </div>
-          <div className="mt-2.5 h-2 rounded-full bg-[#F7EFE8] overflow-hidden">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-[#F2873D] to-[#FDBA74]"
-              style={{ width: `${weeklyGoalPct}%` }}
-            />
+
+          <div className="mt-3">
+            <div className="flex items-baseline justify-between">
+              <p className="font-display text-4xl font-extrabold text-[#181B18]">
+                {krsStatus.totalSks}
+                <span className="text-base font-bold text-[#6C766A] ml-1">/ {maxSks} SKS</span>
+              </p>
+              <span className="text-xs font-extrabold text-[#557420]">
+                {selectedCourses.length} MK
+              </span>
+            </div>
+
+            <div className="mt-3 h-3 rounded-full bg-[#EEF5E4] overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-300 ${
+                  krsStatus.isOverLimit ? 'bg-[#E84B4B]' : 'bg-[#A2CA56]'
+                }`}
+                style={{ width: `${krsStatus.usagePercent}%` }}
+              />
+            </div>
           </div>
         </button>
       </section>
 
-      {/* ==================== MAIN TWO-COLUMN BENTO GRID ==================== */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* LEFT COLUMN (7 cols): Today's Schedule + Weekly Learning Stats */}
-        <div className="xl:col-span-7 space-y-6">
-          {/* Jadwal Kuliah Hari Ini */}
-          <section className="pastel-card rounded-3xl p-5 sm:p-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-              <div>
-                <h2 className="font-display text-lg font-bold text-[#211D33] flex items-center gap-2">
-                  <CalendarDays className="w-5 h-5 text-[#7C5CFA]" />
-                  Jadwal Kuliah {selectedDay === defaultDay && jsDay !== 0 ? 'Hari Ini' : getDayLabel(selectedDay)}
-                </h2>
-                <p className="text-xs text-[#787194] mt-0.5">
-                  Semester {state.profile.activeSemester} • Klik hari lain untuk pratinjau cepat
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('schedule')}
-                className="text-xs font-bold text-[#6441EC] hover:underline inline-flex items-center gap-1 self-start sm:self-auto cursor-pointer"
-              >
-                Buka My Schedule <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Day pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 mb-4">
-              {DAYS_OF_WEEK.map((d) => {
-                const count = state.schedules.filter(
-                  (s) => s.semester === state.profile.activeSemester && s.day === d.value
-                ).length;
-                const active = selectedDay === d.value;
-                return (
-                  <button
-                    key={d.value}
-                    type="button"
-                    onClick={() => setSelectedDay(d.value)}
-                    className={`px-3.5 py-2 rounded-2xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 cursor-pointer ${
-                      active
-                        ? 'bg-[#211D33] text-white shadow-xs'
-                        : 'bg-[#F7F4FC] text-[#5B5476] hover:bg-[#EEE8FF]'
-                    }`}
-                  >
-                    <span>{d.label}</span>
-                    {count > 0 && (
-                      <span
-                        className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                          active ? 'bg-white/20 text-white' : 'bg-white text-[#6441EC]'
-                        }`}
-                      >
-                        {count}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {daySchedules.length === 0 ? (
-              <div className="rounded-2xl bg-[#FAF7F2] border border-dashed border-[#DFD6F3] py-8 px-4 flex flex-col items-center text-center">
-                <EmptyStateIllustration className="w-24 h-20" />
-                <p className="text-sm font-bold text-[#383152] mt-2">
-                  Tidak ada kelas pada hari {getDayLabel(selectedDay)}
-                </p>
-                <p className="text-xs text-[#787194] mt-1 max-w-xs">
-                  Gunakan waktu luang ini untuk sesi belajar mandiri atau tambahkan jadwal kuliah di
-                  My Schedule.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('schedule')}
-                  className="mt-3 px-4 py-2 rounded-xl bg-[#EDE6FF] text-[#5D3FE0] text-xs font-bold hover:bg-[#E1D5FF] transition cursor-pointer"
-                >
-                  + Tambah Jadwal
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {daySchedules.map((sch) => {
-                  const palette = PASTEL_PALETTE[sch.color] ?? PASTEL_PALETTE.lavender;
-                  const isConflict = conflictIds.has(sch.id);
-                  return (
-                    <div
-                      key={sch.id}
-                      className={`rounded-2xl p-4 border transition flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                        isConflict
-                          ? 'bg-[#FFF0F3] border-[#F688A5] ring-2 ring-[#F688A5]/30'
-                          : `${palette.bg} ${palette.border}`
-                      }`}
-                    >
-                      <div className="flex items-start gap-3.5">
-                        <div className="px-3 py-2 rounded-xl bg-white/90 text-center shrink-0 min-w-[82px] shadow-2xs">
-                          <p className="text-xs font-extrabold text-[#211D33]">{sch.startTime}</p>
-                          <p className="text-[10px] font-semibold text-[#787194]">{sch.endTime}</p>
-                        </div>
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-white/90 ${palette.text}`}
-                            >
-                              {sch.courseCode || 'KULIAH'}
-                            </span>
-                            {sch.classSection && (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/75 text-[#4E476B]">
-                                Kelas {sch.classSection}
-                              </span>
-                            )}
-                            {isConflict && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#D93860] text-white">
-                                <AlertTriangle className="w-3 h-3" /> Bentrok
-                              </span>
-                            )}
-                          </div>
-                          <h3 className="text-sm font-bold text-[#211D33] mt-1">
-                            {sch.courseName}
-                          </h3>
-                          <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px] text-[#5B5476] font-medium">
-                            <span className="inline-flex items-center gap-1">
-                              <MapPin className="w-3.5 h-3.5 opacity-70" />
-                              {sch.room || 'Ruangan belum diatur'}
-                            </span>
-                            <span className="inline-flex items-center gap-1">
-                              <User className="w-3.5 h-3.5 opacity-70" />
-                              {sch.lecturer || 'Dosen belum diatur'}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Weekly Learning Statistics Chart */}
-          <section className="pastel-card rounded-3xl p-5 sm:p-6">
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <div>
-                <h2 className="font-display text-lg font-bold text-[#211D33]">
-                  Statistik Belajar Mingguan
-                </h2>
-                <p className="text-xs text-[#787194] mt-0.5">
-                  Jam belajar mandiri selesai vs direncanakan (Senin–Minggu)
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('study')}
-                className="px-3.5 py-2 rounded-2xl bg-[#F4F0FF] text-[#6441EC] text-xs font-bold hover:bg-[#EAE1FF] transition cursor-pointer"
-              >
-                + Sesi Belajar
-              </button>
-            </div>
-
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={weeklySeries} barGap={6}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#EFEAF8" vertical={false} />
-                  <XAxis
-                    dataKey="dayShort"
-                    tick={{ fill: '#6E6887', fontSize: 12, fontWeight: 600 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fill: '#938DA9', fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                    unit="j"
-                  />
-                  <Tooltip
-                    cursor={{ fill: 'rgba(124, 92, 250, 0.06)' }}
-                    contentStyle={{
-                      borderRadius: '16px',
-                      border: '1px solid #E5DCFF',
-                      backgroundColor: '#FFFFFF',
-                      fontSize: '12px',
-                      boxShadow: '0 8px 24px rgba(33, 29, 51, 0.08)',
-                    }}
-                  />
-                  <Bar
-                    dataKey="plannedHours"
-                    name="Direncanakan (jam)"
-                    fill="#E5DCFF"
-                    radius={[8, 8, 8, 8]}
-                    barSize={18}
-                  />
-                  <Bar
-                    dataKey="hours"
-                    name="Selesai (jam)"
-                    fill="#7C5CFA"
-                    radius={[8, 8, 8, 8]}
-                    barSize={18}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </section>
+      {/* ==================== TODU "WEEKLY PULSE" DARK STRIP (SENIN–JUMAT) ==================== */}
+      <section className="flat-card-dark p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#A2CA56]" />
+            <h2 className="font-display text-base sm:text-lg font-extrabold text-white">
+              Ringkasan Perkuliahan Senin–Jumat
+            </h2>
+          </div>
+          <p className="text-xs text-white/65">
+            {scheduleBlocks.length} sesi terjadwal otomatis dari database Departemen Statistika ITS
+            {unscheduledCourses.length > 0
+              ? ` • ${unscheduledCourses.length} MK jadwal belum tersedia`
+              : ''}
+          </p>
         </div>
 
-        {/* RIGHT COLUMN (5 cols): Upcoming Assignments + Course Progress + Achievement Snippet */}
-        <div className="xl:col-span-5 space-y-6">
-          {/* Upcoming Assignments */}
-          <section className="pastel-card rounded-3xl p-5 sm:p-6">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <div>
-                <h2 className="font-display text-lg font-bold text-[#211D33]">
-                  Tugas &amp; Deadline Dekat
-                </h2>
-                <p className="text-xs text-[#787194] mt-0.5">
-                  Centang untuk langsung menandai tugas selesai
-                </p>
-              </div>
+        {/* 5 Capsule Weekday Pills (inspired by TODU Daily Goal Mon-Fri pills!) */}
+        <div className="grid grid-cols-5 gap-2 sm:gap-3">
+          {WEEKDAYS.map((day) => {
+            const count = scheduleBlocks.filter((b) => b.day === day.value).length;
+            const hasConflict = conflicts.some((c) => c.day === day.value);
+            return (
+              <button
+                key={day.value}
+                type="button"
+                onClick={() => onNavigate('schedule')}
+                className={`rounded-full px-2.5 sm:px-3.5 py-2.5 flex flex-col items-center justify-center gap-1.5 transition cursor-pointer ${
+                  hasConflict
+                    ? 'bg-[#FFEAEA] text-[#9E1A1A]'
+                    : count > 0
+                    ? 'bg-white text-[#181B18] hover:scale-105'
+                    : 'bg-white/10 text-white/60 hover:bg-white/15'
+                }`}
+              >
+                <span className="text-[11px] font-extrabold">{day.short}</span>
+                <span
+                  className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-extrabold ${
+                    hasConflict
+                      ? 'bg-[#E84B4B] text-white'
+                      : count > 0
+                      ? 'bg-[#A2CA56] text-[#181B18]'
+                      : 'bg-white/10 text-white/50'
+                  }`}
+                >
+                  {count > 0 ? count : '–'}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* ==================== MAIN TWO-COLUMN SECTION ==================== */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* LEFT (7 cols): JADWAL TERDEKAT (TODU Vertical Timeline Style) */}
+        <section className="lg:col-span-7 flat-card p-5 sm:p-6 space-y-5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-extrabold text-[#181B18] flex items-center gap-2">
+                <CalendarDays className="w-5 h-5 text-[#7CA82B]" />
+                Jadwal Terdekat
+              </h2>
+              <p className="text-xs text-[#6C766A] mt-0.5">
+                Otomatis tersinkronisasi dari mata kuliah KRS yang dipilih
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('schedule')}
+              className="px-3.5 py-2 rounded-full bg-[#EEF5E4] text-[#181B18] text-xs font-extrabold hover:bg-[#DFECC8] transition cursor-pointer"
+            >
+              Lihat Semua
+            </button>
+          </div>
+
+          {upcomingSchedules.length === 0 ? (
+            <div className="rounded-[22px] bg-[#F5F9EE] border border-dashed border-[#CFE0B6] py-10 px-5 flex flex-col items-center text-center">
+              <EmptyScheduleIllustration className="w-24 h-20" />
+              <p className="text-sm font-extrabold text-[#181B18] mt-2">
+                {selectedCourses.length === 0
+                  ? 'Belum ada mata kuliah dipilih di KRS'
+                  : 'Jadwal belum tersedia'}
+              </p>
+              <p className="text-xs text-[#6C766A] mt-1 max-w-sm">
+                {selectedCourses.length === 0
+                  ? 'Pilih mata kuliah di menu KRS / Pilih Matkul agar jadwal kuliah resmi masuk otomatis.'
+                  : `Mata kuliah yang dipilih belum memiliki slot jadwal di database resmi ${state.profile.academicYear}.`}
+              </p>
               <button
                 type="button"
-                onClick={() => onNavigate('assignments')}
-                className="text-xs font-bold text-[#CC367D] hover:underline cursor-pointer"
+                onClick={() => onNavigate('krs')}
+                className="mt-4 px-4 py-2 rounded-full bg-[#181B18] text-white text-xs font-extrabold cursor-pointer"
               >
-                Semua
+                Buka KRS / Pilih Matkul
               </button>
             </div>
-
-            {upcomingAssignments.length === 0 ? (
-              <div className="rounded-2xl bg-[#ECFDF6] border border-[#C3F3DE] p-5 text-center">
-                <p className="text-sm font-bold text-[#147A57]">Semua tugas tuntas! 🎉</p>
-                <p className="text-xs text-[#3C7B63] mt-1">
-                  Tambahkan tugas baru di halaman Assignments kapan saja.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {upcomingAssignments.map((task) => {
-                  const { urgency, label } = getDeadlineUrgency(
-                    task,
-                    state.profile.reminderLeadHours
-                  );
-                  const urgencyClasses =
-                    urgency === 'overdue' || urgency === 'urgent'
-                      ? 'bg-[#FFE0E8] text-[#C82850]'
-                      : urgency === 'soon'
-                      ? 'bg-[#FFE7CF] text-[#BD5712]'
-                      : 'bg-[#F2EDFF] text-[#5D3FE0]';
-
-                  return (
+          ) : (
+            <div className="relative pl-6 space-y-3 before:content-[''] before:absolute before:left-[7px] before:top-4 before:bottom-4 before:w-[2px] before:bg-[#DCE7CA]">
+              {upcomingSchedules.map((blk) => {
+                const isConflict = conflictIds.has(blk.id);
+                return (
+                  <div key={blk.id} className="relative">
+                    {/* Timeline Dot */}
+                    <span
+                      className={`w-3.5 h-3.5 rounded-full absolute -left-[24px] top-6 border-2 border-white ${
+                        isConflict ? 'bg-[#E84B4B]' : 'bg-[#A2CA56]'
+                      }`}
+                    />
+                    {/* TODU Dark Task Timeline Card */}
                     <div
-                      key={task.id}
-                      className="p-3.5 rounded-2xl bg-[#FCFBF9] border border-[#EDE8F6] hover:border-[#D5C6FF] transition flex items-start gap-3"
+                      className={`rounded-[22px] p-4 flex items-center justify-between gap-3 ${
+                        isConflict
+                          ? 'bg-[#FFF0F0] border-2 border-[#E84B4B] text-[#181B18]'
+                          : 'bg-[#181B18] text-white'
+                      }`}
                     >
-                      <button
-                        type="button"
-                        onClick={() => updateAssignment(task.id, { status: 'Completed' })}
-                        className="mt-0.5 text-[#A59EC0] hover:text-[#25B383] transition cursor-pointer shrink-0"
-                        title="Tandai tugas selesai"
-                        aria-label={`Tandai ${task.title} selesai`}
-                      >
-                        <Circle className="w-5 h-5" />
-                      </button>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[10px] font-bold text-[#6441EC]">
-                            {task.courseCode}
+                      <div className="min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`text-[11px] font-extrabold inline-flex items-center gap-1 ${
+                              isConflict ? 'text-[#C62828]' : 'text-[#A2CA56]'
+                            }`}
+                          >
+                            <Clock className="w-3 h-3" />
+                            {getDayLabel(blk.day)} • {blk.startTime}–{blk.endTime}
                           </span>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${urgencyClasses}`}>
-                            <Clock className="w-2.5 h-2.5 inline mr-1" />
-                            {label}
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              isConflict
+                                ? 'bg-[#E84B4B] text-white'
+                                : 'bg-white/10 text-white/85'
+                            }`}
+                          >
+                            {isConflict ? 'Bentrok' : blk.sessionType}
                           </span>
                         </div>
-                        <p className="text-xs font-bold text-[#211D33] mt-1 leading-snug">
-                          {task.title}
-                        </p>
-                        <p className="text-[11px] text-[#787194] mt-1">
-                          {task.courseName} • {formatIndonesianDate(task.deadline, true)}
-                        </p>
+
+                        <h3 className="font-display text-sm sm:text-base font-bold leading-snug">
+                          {blk.courseName}
+                        </h3>
+
+                        <div
+                          className={`flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] ${
+                            isConflict ? 'text-[#5A3A3A]' : 'text-white/70'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3 h-3 shrink-0" />
+                            {blk.room}
+                          </span>
+                          <span className="inline-flex items-center gap-1 truncate max-w-full">
+                            <User className="w-3 h-3 shrink-0" />
+                            <span className="truncate">
+                              {blk.lecturers.length > 0
+                                ? blk.lecturers.join('; ')
+                                : 'Belum ditentukan'}
+                            </span>
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Right Matcha Pill Badge (TODU signature checkmark tab) */}
+                      <div
+                        className={`w-10 h-14 rounded-2xl flex flex-col items-center justify-center shrink-0 font-extrabold ${
+                          isConflict
+                            ? 'bg-[#E84B4B] text-white'
+                            : 'bg-[#A2CA56] text-[#181B18]'
+                        }`}
+                      >
+                        {isConflict ? (
+                          <AlertTriangle className="w-4 h-4" />
+                        ) : (
+                          <>
+                            <span className="text-xs leading-none">{blk.sks}</span>
+                            <span className="text-[9px] uppercase mt-0.5">SKS</span>
+                          </>
+                        )}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Study Progress per Course (Active Semester) */}
-          <section className="pastel-card rounded-3xl p-5 sm:p-6">
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <div>
-                <h2 className="font-display text-lg font-bold text-[#211D33]">
-                  Progres Semester {state.profile.activeSemester}
-                </h2>
-                <p className="text-xs text-[#787194] mt-0.5">
-                  Ringkasan pencapaian per mata kuliah
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('courses')}
-                className="text-xs font-bold text-[#157A58] hover:underline cursor-pointer"
-              >
-                Atur MK
-              </button>
-            </div>
-
-            <div className="space-y-3.5">
-              {activeSemesterCourses.slice(0, 6).map((course, idx) => {
-                const rec = state.courseRecords[course.id];
-                const pct = rec?.progress ?? 0;
-                const lecturerObj = getLecturerById(rec?.lecturerId);
-                const lecturerLabel = lecturerObj?.name ?? rec?.customLecturer;
-                const barColors = [
-                  'from-[#8E73FF] to-[#B7A2FF]',
-                  'from-[#F068A8] to-[#F9A8D4]',
-                  'from-[#25B383] to-[#6EE7B7]',
-                  'from-[#F2873D] to-[#FDBA74]',
-                  'from-[#3B97EC] to-[#93C5FD]',
-                  'from-[#A65EE3] to-[#D8B4FE]',
-                ];
-                return (
-                  <div key={course.id}>
-                    <div className="flex items-center justify-between text-xs mb-1">
-                      <span className="font-bold text-[#211D33] truncate pr-2">
-                        {course.name}
-                      </span>
-                      <span className="font-extrabold text-[#5D3FE0] shrink-0">{pct}%</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-[#F2EFF8] overflow-hidden">
-                      <div
-                        className={`h-full rounded-full bg-gradient-to-r ${barColors[idx % barColors.length]} transition-all duration-500`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <p className="text-[10px] text-[#86809E] mt-1 truncate">
-                      {course.code} • {course.sks} SKS • {rec?.status ?? 'Not Taken'}
-                      {lecturerLabel ? ` • ${lecturerLabel}` : ''}
-                    </p>
                   </div>
                 );
               })}
             </div>
+          )}
+        </section>
+
+        {/* RIGHT (5 cols): DISTRIBUSI SKS KRS + ATURAN BATAS SKS IPS */}
+        <div className="lg:col-span-5 space-y-6">
+          {/* TODU Horizontal Bar Card (Task Board style) */}
+          <section className="flat-card p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-[#181B18]">
+                  Komposisi SKS KRS
+                </h2>
+                <p className="text-xs text-[#6C766A]">
+                  {selectedCourses.length} mata kuliah terpilih ({krsStatus.totalSks} SKS)
+                </p>
+              </div>
+              <FlatGeoIllustration className="w-16 h-14 shrink-0" />
+            </div>
+
+            {selectedCourses.length === 0 ? (
+              <p className="text-xs text-[#6C766A] bg-[#F4F9EB] rounded-2xl p-4 text-center">
+                Belum ada mata kuliah dipilih.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {selectedCourses.map((c, idx) => {
+                  const pct = Math.min(100, Math.round((c.sks / Math.max(1, maxSks)) * 100 * 3));
+                  const darkBar = idx % 2 === 1;
+                  return (
+                    <div key={c.id} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-bold text-[#181B18] truncate">{c.name}</span>
+                        <span className="font-extrabold text-[#557420] shrink-0">
+                          {c.sks} SKS
+                        </span>
+                      </div>
+                      <div className="h-2.5 rounded-full bg-[#EEF5E4] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${
+                            darkBar ? 'bg-[#181B18]' : 'bg-[#A2CA56]'
+                          }`}
+                          style={{ width: `${Math.max(16, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </section>
 
-          {/* Academic Achievement Mini Card */}
-          <section className="soft-gradient-mint rounded-3xl p-5 border border-[#CEEFDF] flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-white/90 text-[#F2873D] flex items-center justify-center shadow-2xs shrink-0">
-                <Award className="w-6 h-6" />
-              </div>
-              <div>
-                <p className="text-xs font-bold text-[#147A57]">Academic Achievements</p>
-                <p className="font-display text-base font-extrabold text-[#211D33]">
-                  {unlockedBadgesCount}/{badges.length} Lencana • {stats.totalStudyHours} Jam Belajar
-                </p>
-                <p className="text-[11px] text-[#516B62]">
-                  {state.personalAchievements.length} pencapaian personal tercatat
-                </p>
-              </div>
+          {/* IPS -> Maksimal SKS Rule Reference Card */}
+          <section className="flat-card p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-sm font-extrabold text-[#181B18]">
+                Aturan Batas SKS (IPS Lalu)
+              </h2>
+              <span className="text-[10px] font-bold text-[#6C766A]">Bukan IPK</span>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('progress')}
-              className="px-3.5 py-2 rounded-2xl bg-white text-[#147A57] text-xs font-bold shadow-2xs hover:shadow-sm transition shrink-0 cursor-pointer"
-            >
-              Detail
-            </button>
+
+            <div className="space-y-1.5">
+              {IPS_SKS_RULES.map((rule) => {
+                const isActive = rule.maxSks === maxSks;
+                return (
+                  <div
+                    key={rule.id}
+                    className={`rounded-2xl px-3.5 py-2 flex items-center justify-between text-xs font-bold transition ${
+                      isActive
+                        ? 'bg-[#A2CA56] text-[#181B18]'
+                        : 'bg-[#F5F9EE] text-[#4B534A]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {isActive && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                      {rule.label}
+                    </span>
+                    <span className="font-extrabold">{rule.maxSks} SKS</span>
+                  </div>
+                );
+              })}
+            </div>
           </section>
         </div>
       </div>

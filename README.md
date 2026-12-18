@@ -1,43 +1,37 @@
 # project-graf-jadwal
 
-**SaDa Plan — Academic Planner Khusus Mahasiswa S1 Sains Data ITS (Kurikulum 2023–2028)**
+**SaDa KRS — Academic & KRS Planner Khusus Mahasiswa S1 Sains Data ITS (Kurikulum 2023–2028)**
 
-Aplikasi web produktivitas akademik modern, responsif, dan aesthetic yang dirancang khusus untuk mahasiswa Program Studi **S1 Sains Data, Departemen Statistika, Fakultas Sains dan Analitika Data (FSAD), Institut Teknologi Sepuluh Nopember (ITS)**.
+Aplikasi web minimalis bergaya modern flat pastel (*matcha green + charcoal + soft mint-cream*) untuk membantu mahasiswa **S1 Sains Data, Departemen Statistika, FSAD ITS** menyusun KRS, memvalidasi batas SKS dari IPS semester sebelumnya, melihat dosen pengampu resmi, dan memantau jadwal kuliah Senin–Jumat secara otomatis.
 
-## Fitur Utama
+## 4 Menu Utama
 
-1. **Dashboard** — Greeting personal, profil mahasiswa, flexible semester switcher (1–8), ringkasan jumlah MK & SKS, jadwal kuliah hari ini, daftar tugas mendekati deadline, progres belajar per mata kuliah, dan grafik statistik belajar mingguan.
-2. **My Schedule** — Tampilan **Weekly**, **Daily**, dan **Calendar View**; tambah/edit/hapus jadwal kuliah dengan kode warna pastel per mata kuliah, serta **deteksi bentrok jadwal otomatis berbasis graf konflik interval**.
-3. **My Courses** — Daftar mata kuliah resmi Kurikulum 2023–2028 per semester (1–8) & katalog MK Pilihan, status (`Not Taken`, `In Progress`, `Passed`), progres per MK, pengaturan manual dosen/kelas/ruangan, dan tautan **Silabus & RPS PDF resmi ITS**.
-4. **Assignments** — Assignment tracker tampilan Board & List, prioritas (`Low`, `Medium`, `High`, `Urgent`), status (`To Do`, `In Progress`, `Completed`), pengingat deadline, dan indikator tugas mendesak.
-5. **Study Planner** — Jadwal belajar mandiri (mata kuliah, tanggal, jam, durasi, target belajar), built-in **Focus Timer (Pomodoro)**, checklist penyelesaian, dan weekly study progress.
-6. **Academic Journey (Integrasi Kurikulum Resmi ITS)** — Roadmap Semester 1–8 (144 SKS), jalur pilihan **Business Intelligence & Data Analyst** dan **Data Scientist**, **Visualisasi Interaktif Graf Prasyarat (DAG)**, simulator perencanaan KRS semester berikutnya, serta **Direktori Resmi 38 Dosen Departemen Statistika ITS**.
-7. **Progress & Achievements** — Grafik capaian SKS Semester 1–8, distribusi MK lulus vs belum lulus, weekly learning area chart, learning streak, total jam belajar, milestone badges otomatis, dan catatan pencapaian personal.
-8. **Settings** — Profil mahasiswa, pemilihan semester fleksibel tanpa login, pilihan MK Agama ITS, pengaturan target belajar & pengingat deadline, serta ekspor/impor backup JSON dan pemisahan data master ITS vs data personal (`localStorage`).
+1. **Dashboard** — Ringkasan IPS semester lalu, batas maksimal SKS, total SKS yang dipilih, status KRS, ringkasan sesi Senin–Jumat, jadwal kuliah terdekat, komposisi SKS, dan tabel aturan batas SKS.
+2. **KRS / Pilih Matkul** — Pemilihan mata kuliah resmi Kurikulum 2023–2028 (Semester 1–8 & 11 MK Pilihan), kalkulasi SKS otomatis, validasi batas SKS dari IPS (menolak penambahan & mengunci tombol Submit jika melebihi batas), serta informasi dosen & jadwal otomatis (read-only).
+3. **Jadwal Kuliah** — Tampilan **Senin–Jumat** (grid mingguan & timeline harian) yang terisi otomatis dari pilihan KRS berdasarkan database jadwal resmi Departemen Statistika ITS + deteksi bentrok otomatis berbasis graf interval. Mata kuliah tanpa jadwal resmi ditampilkan jujur sebagai *"Jadwal belum tersedia"*.
+4. **Settings** — Pengaturan **Nama Mahasiswa**, **Semester Aktif (1–8)**, **IPS Semester Sebelumnya (0,00–4,00)**, dan **Tahun Akademik** (`2026/2027 Gasal`, `2025/2026 Genap`, `2025/2026 Gasal`), plus referensi direktori 38 dosen resmi ITS (read-only).
 
-## Referensi Resmi ITS
+## Aturan Batas SKS Berdasarkan IPS Semester Sebelumnya
+
+| IPS Semester Sebelumnya | Maksimal SKS |
+| :--- | :---: |
+| IPS ≥ 3,50 | **24 SKS** |
+| 3,00 ≤ IPS < 3,50 | **22 SKS** |
+| 2,50 ≤ IPS < 3,00 | **20 SKS** |
+| 2,00 ≤ IPS < 2,50 | **18 SKS** |
+| IPS < 2,00 | **16 SKS** |
+
+## Referensi Data Resmi ITS
 
 - Kurikulum 2023–2028 S1 Sains Data ITS: https://www.its.ac.id/statistika/akademik/program-studi/s1-sains-data/kurikulum-2023-2028/
-- Direktori Dosen Departemen Statistika ITS: https://www.its.ac.id/statistika/dosen-staff/daftar-dosen/
+- Daftar Dosen Departemen Statistika ITS: https://www.its.ac.id/statistika/dosen-staff/daftar-dosen/
+- Jadwal Kuliah Resmi Departemen Statistika ITS: https://www.its.ac.id/statistika/jadwal-kuliah/
 
-## Teknologi
-
-- **React 19** + **TypeScript 5.8**
-- **Vite 6** + **Tailwind CSS 4**
-- **Recharts** (Visualisasi grafik akademik)
-- **Lucide React** (Ikonografi modern)
-- **Vitest** (Automated unit testing)
-
-## Menjalankan Secara Lokal
+## Menjalankan & Pengujian
 
 ```bash
 npm install
 npm run dev
-```
-
-### Testing & Build Produksi
-
-```bash
 npm run lint
 npm test
 npm run build

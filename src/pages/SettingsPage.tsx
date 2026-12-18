@@ -1,176 +1,130 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
-  CheckCircle2,
-  Database,
-  Download,
+  AlertTriangle,
+  Check,
   ExternalLink,
-  RefreshCcw,
+  RotateCcw,
   Save,
+  Search,
   Settings as SettingsIcon,
-  ShieldCheck,
-  Trash2,
-  Upload,
-  User,
+  Users,
 } from 'lucide-react';
-import { AGAMA_OPTIONS, OFFICIAL_CURRICULUM_LINKS } from '../data/itsCurriculum';
-import { validateImportedJson } from '../services/storage';
+import { ACADEMIC_YEARS } from '../data/courseOfferings';
+import { OFFICIAL_CURRICULUM_LINKS } from '../data/itsCurriculum';
+import { ITS_LECTURERS } from '../data/itsLecturers';
 import { usePlanner } from '../store/plannerStore';
-import type { StudentTrackPreference } from '../types/planner';
+import type { AcademicYearId } from '../types/planner';
+import {
+  IPS_SKS_RULES,
+  clampIps,
+  formatIpsId,
+  getMaxSksFromIps,
+} from '../utils/academicLogic';
 
 export const SettingsPage: React.FC = () => {
-  const {
-    state,
-    updateProfile,
-    resetToSampleData,
-    clearPersonalData,
-    replaceAllState,
-    pushToast,
-  } = usePlanner();
+  const { state, krsStatus, updateProfile, resetToDefault, pushToast } = usePlanner();
 
   const [name, setName] = useState(state.profile.name);
-  const [nrp, setNrp] = useState(state.profile.nrp);
   const [activeSemester, setActiveSemester] = useState(state.profile.activeSemester);
-  const [targetTrack, setTargetTrack] = useState<StudentTrackPreference>(
-    state.profile.targetTrack
-  );
-  const [selectedAgamaId, setSelectedAgamaId] = useState(state.profile.selectedAgamaId);
-  const [weeklyStudyGoalHours, setWeeklyStudyGoalHours] = useState(
-    state.profile.weeklyStudyGoalHours
-  );
-  const [reminderLeadHours, setReminderLeadHours] = useState(state.profile.reminderLeadHours);
-  const [motto, setMotto] = useState(state.profile.motto);
-
-  const [importError, setImportError] = useState('');
-  const [confirmClear, setConfirmClear] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [ipsInput, setIpsInput] = useState(state.profile.previousIps.toFixed(2));
+  const [academicYear, setAcademicYear] = useState<AcademicYearId>(state.profile.academicYear);
+  const [lecturerQuery, setLecturerQuery] = useState('');
 
   React.useEffect(() => {
     setName(state.profile.name);
-    setNrp(state.profile.nrp);
     setActiveSemester(state.profile.activeSemester);
-    setTargetTrack(state.profile.targetTrack);
-    setSelectedAgamaId(state.profile.selectedAgamaId);
-    setWeeklyStudyGoalHours(state.profile.weeklyStudyGoalHours);
-    setReminderLeadHours(state.profile.reminderLeadHours);
-    setMotto(state.profile.motto);
+    setIpsInput(state.profile.previousIps.toFixed(2));
+    setAcademicYear(state.profile.academicYear);
   }, [state.profile]);
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const parsedIps = useMemo(() => {
+    const normalized = ipsInput.replace(',', '.');
+    const n = Number.parseFloat(normalized);
+    return Number.isNaN(n) ? 0 : clampIps(n);
+  }, [ipsInput]);
+
+  const previewMaxSks = getMaxSksFromIps(parsedIps);
+  const willExceedLimit = krsStatus.totalSks > previewMaxSks;
+
+  const filteredLecturers = useMemo(() => {
+    const q = lecturerQuery.trim().toLowerCase();
+    if (!q) return ITS_LECTURERS.slice(0, 12);
+    return ITS_LECTURERS.filter(
+      (l) =>
+        l.name.toLowerCase().includes(q) ||
+        l.lab.toLowerCase().includes(q) ||
+        l.code.toLowerCase().includes(q)
+    );
+  }, [lecturerQuery]);
+
+  const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    const safeIps = parsedIps;
     updateProfile({
       name: name.trim() || 'Mahasiswa Sains Data ITS',
-      nrp: nrp.trim(),
       activeSemester,
-      targetTrack,
-      selectedAgamaId,
-      weeklyStudyGoalHours: Math.max(1, Math.min(80, Number(weeklyStudyGoalHours) || 12)),
-      reminderLeadHours: Math.max(6, Math.min(336, Number(reminderLeadHours) || 48)),
-      motto: motto.trim(),
+      previousIps: safeIps,
+      academicYear,
     });
-    pushToast('Profil & preferensi akademik tersimpan!');
-  };
-
-  const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `sada-plan-its-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    pushToast('Backup JSON berhasil diunduh', 'info');
-  };
-
-  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setImportError('');
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const content = String(reader.result ?? '');
-      const result = validateImportedJson(content);
-      if (!result.ok) {
-        setImportError(result.error);
-        return;
-      }
-      replaceAllState(result.state);
-    };
-    reader.readAsText(file);
-    e.target.value = '';
+    setIpsInput(safeIps.toFixed(2));
+    pushToast(
+      `Pengaturan disimpan! Batas KRS Anda: ${getMaxSksFromIps(safeIps)} SKS (${academicYear}).`,
+      'success'
+    );
   };
 
   return (
     <div className="space-y-6">
-      {/* ==================== HEADER ==================== */}
+      {/* ==================== PAGE HEADER ==================== */}
       <div>
-        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#594E6E] bg-[#F3ECE0] px-3 py-1 rounded-full">
+        <span className="inline-flex items-center gap-1.5 text-xs font-extrabold px-3 py-1 rounded-full bg-[#181B18] text-[#A2CA56]">
           <SettingsIcon className="w-3.5 h-3.5" />
-          Pengaturan Profil, Kurikulum &amp; Data
+          Pengaturan Akademik Mahasiswa
         </span>
-        <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#211D33] mt-2">
+        <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#181B18] mt-2">
           Settings
         </h1>
-        <p className="text-sm text-[#6E6887] mt-0.5">
-          Sesuaikan profil mahasiswa, semester aktif, jalur pilihan, target belajar, dan pencadangan data personal.
+        <p className="text-sm text-[#5E685C] mt-0.5">
+          Atur nama mahasiswa, semester aktif, IPS semester sebelumnya untuk menentukan batas SKS,
+          serta tahun akademik.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* ==================== PROFILE & PREFERENCES FORM ==================== */}
-        <section className="xl:col-span-7 pastel-card rounded-3xl p-5 sm:p-6">
-          <div className="flex items-center gap-3 mb-5">
-            <span className="w-10 h-10 rounded-2xl bg-[#EDE6FF] text-[#6441EC] flex items-center justify-center">
-              <User className="w-5 h-5" />
-            </span>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* ==================== LEFT (7 cols): 4 REQUIRED SETTINGS FIELDS ==================== */}
+        <section className="lg:col-span-7 flat-card p-5 sm:p-6">
+          <form onSubmit={handleSave} className="space-y-5">
             <div>
-              <h2 className="font-display text-lg font-extrabold text-[#211D33]">
-                Profil Mahasiswa &amp; Preferensi
-              </h2>
-              <p className="text-xs text-[#787194]">
-                Fleksibel untuk semua semester (1–8) tanpa perlu login atau akun terpisah.
-              </p>
-            </div>
-          </div>
-
-          <form onSubmit={handleSaveProfile} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#433D5E] mb-1.5">
-                  Nama Mahasiswa
-                </label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Nama lengkap atau panggilan"
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-white border border-[#E4DCF7] text-sm focus:outline-none focus:ring-2 focus:ring-[#9E85FF]/40"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#433D5E] mb-1.5">
-                  NRP (Opsional)
-                </label>
-                <input
-                  type="text"
-                  value={nrp}
-                  onChange={(e) => setNrp(e.target.value)}
-                  placeholder="500325XXXX"
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-white border border-[#E4DCF7] text-sm focus:outline-none focus:ring-2 focus:ring-[#9E85FF]/40"
-                />
-              </div>
+              <label
+                htmlFor="settings-name"
+                className="block text-xs font-extrabold uppercase tracking-wider text-[#5E685C] mb-2"
+              >
+                Nama Mahasiswa
+              </label>
+              <input
+                id="settings-name"
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Masukkan nama lengkap Anda"
+                className="w-full px-4 py-3 rounded-2xl bg-[#F5F9EE] border-2 border-[#E0EAD0] text-sm font-bold text-[#181B18] focus:outline-none focus:border-[#A2CA56] focus:bg-white"
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-[#433D5E] mb-1.5">
+                <label
+                  htmlFor="settings-semester"
+                  className="block text-xs font-extrabold uppercase tracking-wider text-[#5E685C] mb-2"
+                >
                   Semester Aktif
                 </label>
                 <select
+                  id="settings-semester"
                   value={activeSemester}
                   onChange={(e) => setActiveSemester(Number(e.target.value))}
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-white border border-[#E4DCF7] text-sm focus:outline-none focus:ring-2 focus:ring-[#9E85FF]/40"
+                  className="w-full px-4 py-3 rounded-2xl bg-[#F5F9EE] border-2 border-[#E0EAD0] text-sm font-bold text-[#181B18] focus:outline-none focus:border-[#A2CA56] focus:bg-white"
                 >
                   {[1, 2, 3, 4, 5, 6, 7, 8].map((sem) => (
                     <option key={sem} value={sem}>
@@ -179,90 +133,88 @@ export const SettingsPage: React.FC = () => {
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#433D5E] mb-1.5">
-                  Jalur Mata Kuliah Pilihan
-                </label>
-                <select
-                  value={targetTrack}
-                  onChange={(e) => setTargetTrack(e.target.value as StudentTrackPreference)}
-                  className="w-full px-3.5 py-2.5 rounded-2xl bg-white border border-[#E4DCF7] text-sm focus:outline-none focus:ring-2 focus:ring-[#9E85FF]/40"
-                >
-                  <option value="Belum Dipilih">Belum Dipilih</option>
-                  <option value="Data Scientist">Data Scientist</option>
-                  <option value="Business Intelligence & Data Analyst">
-                    Business Intelligence &amp; Data Analyst
-                  </option>
-                </select>
-              </div>
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
               <div>
-                <label className="block text-xs font-semibold text-[#433D5E] mb-1.5">
-                  MK Agama (Sem 7)
+                <label
+                  htmlFor="settings-year"
+                  className="block text-xs font-extrabold uppercase tracking-wider text-[#5E685C] mb-2"
+                >
+                  Tahun Akademik
                 </label>
                 <select
-                  value={selectedAgamaId}
-                  onChange={(e) => setSelectedAgamaId(e.target.value)}
-                  className="w-full h-[42px] px-3 rounded-2xl bg-white border border-[#E4DCF7] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#9E85FF]/40"
+                  id="settings-year"
+                  value={academicYear}
+                  onChange={(e) => setAcademicYear(e.target.value as AcademicYearId)}
+                  className="w-full px-4 py-3 rounded-2xl bg-[#F5F9EE] border-2 border-[#E0EAD0] text-sm font-bold text-[#181B18] focus:outline-none focus:border-[#A2CA56] focus:bg-white"
                 >
-                  {AGAMA_OPTIONS.map((ag) => (
-                    <option key={ag.id} value={ag.id}>
-                      {ag.name} ({ag.code})
+                  {ACADEMIC_YEARS.map((y) => (
+                    <option key={y.id} value={y.id}>
+                      {y.label}
                     </option>
                   ))}
                 </select>
               </div>
+            </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#433D5E] mb-1.5">
-                  Target Belajar / Minggu (Jam)
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={80}
-                  value={weeklyStudyGoalHours}
-                  onChange={(e) => setWeeklyStudyGoalHours(Number(e.target.value))}
-                  className="w-full h-[42px] px-3.5 rounded-2xl bg-white border border-[#E4DCF7] text-sm focus:outline-none focus:ring-2 focus:ring-[#9E85FF]/40"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#433D5E] mb-1.5">
-                  Pengingat Deadline
-                </label>
-                <select
-                  value={reminderLeadHours}
-                  onChange={(e) => setReminderLeadHours(Number(e.target.value))}
-                  className="w-full h-[42px] px-3 rounded-2xl bg-white border border-[#E4DCF7] text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#9E85FF]/40"
+            {/* IPS Semester Sebelumnya (BUKAN IPK!) */}
+            <div className="rounded-[22px] bg-[#181B18] text-white p-5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="settings-ips"
+                  className="text-xs font-extrabold uppercase tracking-wider text-white/80"
                 >
-                  <option value={24}>24 Jam (1 Hari)</option>
-                  <option value={48}>48 Jam (2 Hari)</option>
-                  <option value={72}>72 Jam (3 Hari)</option>
-                  <option value={168}>168 Jam (1 Minggu)</option>
-                </select>
+                  IPS Semester Sebelumnya (0,00 – 4,00)
+                </label>
+                <span className="text-[11px] font-extrabold px-3 py-1 rounded-full bg-[#A2CA56] text-[#181B18]">
+                  Maksimal: {previewMaxSks} SKS
+                </span>
               </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                <input
+                  id="settings-ips"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="4"
+                  required
+                  value={ipsInput}
+                  onChange={(e) => setIpsInput(e.target.value)}
+                  className="sm:w-44 px-4 py-3 rounded-2xl bg-white text-[#181B18] font-display text-xl font-extrabold focus:outline-none ring-2 ring-[#A2CA56]"
+                />
+                <p className="text-xs text-white/70 leading-relaxed">
+                  Batas SKS dihitung berdasarkan <strong className="text-white">IPS semester lalu</strong>{' '}
+                  (bukan IPK). Pratinjau saat ini: IPS{' '}
+                  <strong className="text-[#A2CA56]">{formatIpsId(parsedIps)}</strong> → kuota{' '}
+                  <strong className="text-[#A2CA56]">{previewMaxSks} SKS</strong>.
+                </p>
+              </div>
+
+              {willExceedLimit && (
+                <div className="rounded-xl bg-[#3D1515] border border-[#E84B4B] px-3.5 py-2.5 text-xs text-[#FFD6D6] flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-[#FF6B6B] shrink-0 mt-0.5" />
+                  <span>
+                    Perhatian: KRS Anda saat ini berisi {krsStatus.totalSks} SKS. Jika disimpan,
+                    tombol Submit KRS akan terkunci hingga Anda mengurangi mata kuliah menjadi ≤{' '}
+                    {previewMaxSks} SKS.
+                  </span>
+                </div>
+              )}
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[#433D5E] mb-1.5">
-                Motto / Catatan Penyemangat di Dashboard
-              </label>
-              <input
-                type="text"
-                value={motto}
-                onChange={(e) => setMotto(e.target.value)}
-                placeholder="Tulis kalimat motivasimu..."
-                className="w-full px-3.5 py-2.5 rounded-2xl bg-white border border-[#E4DCF7] text-sm focus:outline-none focus:ring-2 focus:ring-[#9E85FF]/40"
-              />
-            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <button
+                type="button"
+                onClick={resetToDefault}
+                className="inline-flex items-center gap-1.5 px-4 py-3 rounded-full bg-[#F5F9EE] border border-[#DCE8CC] text-[#4B534A] text-xs font-bold hover:border-[#181B18] transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Default
+              </button>
 
-            <div className="pt-2">
               <button
                 type="submit"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#7C5CFA] text-white text-xs font-bold shadow-sm hover:bg-[#6441EC] transition cursor-pointer"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#A2CA56] text-[#181B18] text-xs font-extrabold hover:bg-[#93BC46] transition cursor-pointer"
               >
                 <Save className="w-4 h-4" />
                 Simpan Pengaturan
@@ -271,127 +223,45 @@ export const SettingsPage: React.FC = () => {
           </form>
         </section>
 
-        {/* ==================== DATA STORAGE, BACKUP & OFFICIAL REFERENCES ==================== */}
-        <div className="xl:col-span-5 space-y-6">
-          <section className="pastel-card rounded-3xl p-5 sm:p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <span className="w-10 h-10 rounded-2xl bg-[#DCF8EC] text-[#147A57] flex items-center justify-center">
-                <Database className="w-5 h-5" />
-              </span>
-              <div>
-                <h2 className="font-display text-base font-extrabold text-[#211D33]">
-                  Penyimpanan &amp; Pemisahan Data
-                </h2>
-                <p className="text-xs text-[#787194]">
-                  Data tersimpan persisten di browser (localStorage) &amp; terpisah dari Master ITS.
-                </p>
-              </div>
-            </div>
-
-            <div className="rounded-2xl bg-[#F6FBF9] border border-[#CBEFDC] p-3.5 text-xs text-[#2B5A49] space-y-1.5">
-              <p className="font-bold flex items-center gap-1.5 text-[#147A57]">
-                <ShieldCheck className="w-4 h-4" /> Arsitektur Data Terpisah
-              </p>
-              <p>
-                • <strong>Data Master Resmi ITS (Read-Only):</strong> 45 MK Inti/Slot (144 SKS), 11
-                MK Pilihan (BI &amp; Data Scientist), 6 MK Agama, &amp; 38 Dosen Departemen Statistika.
-              </p>
-              <p>
-                • <strong>Data Personal Anda (Persisten):</strong> Profil, jadwal, penugasan dosen
-                manual, tugas, sesi belajar, dan rencana semester.
-              </p>
-            </div>
-
-            {importError && (
-              <div className="rounded-2xl bg-[#FFF0F3] border border-[#FFBCD0] px-4 py-2.5 text-xs font-semibold text-[#B52148]">
-                {importError}
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={handleExportJson}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#F3EEFF] text-[#5D3FE0] text-xs font-bold hover:bg-[#E7DFFF] transition cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                Ekspor Backup JSON
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#EBFBF4] text-[#147A57] text-xs font-bold hover:bg-[#D5F5E7] transition cursor-pointer"
-              >
-                <Upload className="w-4 h-4" />
-                Impor Backup JSON
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json"
-                onChange={handleImportFile}
-                className="hidden"
-              />
-            </div>
-
-            <div className="pt-2 border-t border-[#EFEAF8] space-y-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  resetToSampleData();
-                  setConfirmClear(false);
-                }}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#FAF6EF] text-[#5B5476] border border-[#EAE0D0] text-xs font-bold hover:bg-[#F2E9DB] transition cursor-pointer"
-              >
-                <RefreshCcw className="w-3.5 h-3.5" />
-                Pulihkan Initial Sample Data
-              </button>
-
-              {!confirmClear ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmClear(true)}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#FFF0F3] text-[#C82850] text-xs font-bold hover:bg-[#FFE0E8] transition cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Hapus Semua Data Personal (Mulai Kosong)
-                </button>
-              ) : (
-                <div className="rounded-2xl bg-[#FFF0F3] border border-[#FFB8CB] p-3.5 space-y-2.5">
-                  <p className="text-xs font-bold text-[#9C1D3D]">
-                    Yakin hapus seluruh jadwal, tugas, &amp; sesi belajar personal? (Master Kurikulum ITS tetap utuh.)
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        clearPersonalData();
-                        setConfirmClear(false);
-                      }}
-                      className="flex-1 py-2 rounded-xl bg-[#D93860] text-white text-xs font-bold cursor-pointer"
-                    >
-                      Ya, Bersihkan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmClear(false)}
-                      className="flex-1 py-2 rounded-xl bg-white text-[#524B6C] text-xs font-bold cursor-pointer"
-                    >
-                      Batal
-                    </button>
+        {/* ==================== RIGHT (5 cols): IPS SKS TABLE & OFFICIAL ITS REFERENCES ==================== */}
+        <div className="lg:col-span-5 space-y-6">
+          {/* Aturan Batas SKS */}
+          <section className="flat-card p-5 space-y-3">
+            <h2 className="font-display text-base font-extrabold text-[#181B18]">
+              Tabel Batas SKS Berdasarkan IPS
+            </h2>
+            <div className="space-y-2">
+              {IPS_SKS_RULES.map((rule) => {
+                const isActive = rule.maxSks === previewMaxSks;
+                return (
+                  <div
+                    key={rule.id}
+                    className={`rounded-2xl px-4 py-2.5 flex items-center justify-between text-xs font-bold ${
+                      isActive
+                        ? 'bg-[#A2CA56] text-[#181B18]'
+                        : 'bg-[#F5F9EE] text-[#4B534A]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {isActive && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                      {rule.label}
+                    </span>
+                    <span className="font-extrabold">{rule.maxSks} SKS</span>
                   </div>
-                </div>
-              )}
+                );
+              })}
             </div>
           </section>
 
           {/* Official ITS Links */}
-          <section className="pastel-card rounded-3xl p-5 sm:p-6 space-y-3">
-            <h2 className="font-display text-base font-extrabold text-[#211D33] flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-[#25B383]" />
-              Referensi Resmi S1 Sains Data ITS
+          <section className="flat-card p-5 space-y-3">
+            <h2 className="font-display text-base font-extrabold text-[#181B18]">
+              Sumber Database Resmi ITS
             </h2>
+            <p className="text-xs text-[#6C766A]">
+              Data kurikulum, dosen pengampu, dan jadwal kuliah bersifat read-only dari sumber resmi
+              Departemen Statistika FSAD ITS.
+            </p>
             <div className="space-y-2">
               {[
                 {
@@ -399,37 +269,87 @@ export const SettingsPage: React.FC = () => {
                   url: OFFICIAL_CURRICULUM_LINKS.curriculumPage,
                 },
                 {
-                  label: 'Direktori Dosen Departemen Statistika ITS',
+                  label: 'Daftar Dosen Departemen Statistika ITS',
                   url: OFFICIAL_CURRICULUM_LINKS.lecturerDirectory,
                 },
                 {
-                  label: 'Matriks CPL & Mata Kuliah (PDF)',
-                  url: OFFICIAL_CURRICULUM_LINKS.cplMatrixPdf,
+                  label: 'Jadwal Kuliah Resmi Departemen Statistika ITS',
+                  url: 'https://www.its.ac.id/statistika/jadwal-kuliah/',
                 },
-                {
-                  label: 'Daftar Mata Kuliah Pengayaan ITS 2023 (PDF)',
-                  url: OFFICIAL_CURRICULUM_LINKS.pengayaanListPdf,
-                },
-                {
-                  label: 'SOP MBKM Prodi S1 Sains Data (PDF)',
-                  url: OFFICIAL_CURRICULUM_LINKS.mbkmSopPdf,
-                },
-              ].map((link) => (
+              ].map((item) => (
                 <a
-                  key={link.url}
-                  href={link.url}
+                  key={item.url}
+                  href={item.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-[#FAF8F4] hover:bg-[#F3EEFF] text-xs font-semibold text-[#433D5E] hover:text-[#5D3FE0] transition"
+                  className="flex items-center justify-between gap-2 px-4 py-2.5 rounded-2xl bg-[#F5F9EE] hover:bg-[#E7F3CE] text-xs font-bold text-[#181B18] transition"
                 >
-                  <span className="truncate">{link.label}</span>
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-[#557420]" />
                 </a>
               ))}
             </div>
           </section>
         </div>
       </div>
+
+      {/* ==================== READ-ONLY OFFICIAL ITS LECTURER DIRECTORY REFERENCE ==================== */}
+      <section className="flat-card p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-base font-extrabold text-[#181B18] flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#557420]" />
+              Referensi Direktori Dosen Departemen Statistika ITS ({ITS_LECTURERS.length} Dosen)
+            </h2>
+            <p className="text-xs text-[#6C766A] mt-0.5">
+              Hanya-baca (read-only). Penugasan dosen per mata kuliah diatur otomatis dari jadwal
+              resmi departemen.
+            </p>
+          </div>
+          <div className="relative sm:w-72">
+            <Search className="w-3.5 h-3.5 text-[#7C867A] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={lecturerQuery}
+              onChange={(e) => setLecturerQuery(e.target.value)}
+              placeholder="Cari nama dosen atau lab..."
+              className="w-full pl-9 pr-4 py-2 rounded-full bg-[#F5F9EE] border border-[#E0EAD0] text-xs font-semibold focus:outline-none focus:border-[#A2CA56]"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {filteredLecturers.map((l) => (
+            <div
+              key={l.id}
+              className="rounded-2xl bg-[#F7FBF0] border border-[#E4EED5] p-3.5 flex items-center gap-3"
+            >
+              <span className="w-10 h-10 rounded-full bg-[#181B18] text-[#A2CA56] font-display text-xs font-extrabold flex items-center justify-center shrink-0">
+                {l.code}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-extrabold text-[#181B18] truncate">{l.name}</p>
+                <p className="text-[10px] font-semibold text-[#6C766A] truncate">{l.lab}</p>
+              </div>
+              <a
+                href={l.profileUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="p-1.5 rounded-full bg-white text-[#181B18] hover:bg-[#A2CA56] transition shrink-0"
+                title={`Profil ${l.name}`}
+              >
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          ))}
+        </div>
+        {!lecturerQuery && (
+          <p className="text-[11px] font-semibold text-[#6C766A] text-center">
+            Menampilkan 12 dari {ITS_LECTURERS.length} dosen resmi ITS — ketik di kotak pencarian
+            untuk melihat seluruh dosen.
+          </p>
+        )}
+      </section>
     </div>
   );
 };

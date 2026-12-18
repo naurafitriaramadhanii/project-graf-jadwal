@@ -1,92 +1,101 @@
-import { CORE_CURRICULUM_COURSES } from '../data/itsCurriculum';
-import { createInitialSampleState } from '../data/sampleData';
-import type { PersonalPlannerState } from '../types/planner';
+import { ACADEMIC_YEARS } from '../data/courseOfferings';
+import { MASTER_COURSE_MAP } from '../data/itsCurriculum';
+import type { AcademicYearId, KrsPlannerState } from '../types/planner';
+import { clampIps } from '../utils/academicLogic';
 
-export const STORAGE_KEY = 'sada_its_academic_planner_v1';
+export const STORAGE_KEY = 'sada_its_krs_planner_v2';
+
+const VALID_ACADEMIC_YEARS = new Set<string>(ACADEMIC_YEARS.map((y) => y.id));
 
 /**
- * StorageAdapter interface makes swapping localStorage for a cloud backend
- * (e.g., Supabase / Firebase / REST API) trivial in future iterations.
+ * Default initial state: Semester 3 S1 Sains Data ITS (2026/2027 Gasal)
+ * with official Semester 3 courses pre-selected (21 SKS <= 24 SKS for IPS 3.65).
+ * Every schedule & lecturer is automatically derived from official ITS database.
  */
-export interface StorageAdapter {
-  load(): PersonalPlannerState;
-  save(state: PersonalPlannerState): void;
-  clear(): void;
-}
-
-function hydrateState(parsed: Partial<PersonalPlannerState>): PersonalPlannerState {
-  const fallback = createInitialSampleState();
-  const mergedCourseRecords = { ...fallback.courseRecords };
-
-  // Keep user records intact; ensure any newly added master courses have defaults
-  if (parsed.courseRecords && typeof parsed.courseRecords === 'object') {
-    for (const course of CORE_CURRICULUM_COURSES) {
-      if (parsed.courseRecords[course.id]) {
-        mergedCourseRecords[course.id] = parsed.courseRecords[course.id];
-      } else {
-        mergedCourseRecords[course.id] = {
-          courseId: course.id,
-          status: 'Not Taken',
-          progress: 0,
-          takenSemester: course.recommendedSemester,
-        };
-      }
-    }
-    // Preserve elective / custom course records as well
-    for (const [key, val] of Object.entries(parsed.courseRecords)) {
-      if (!mergedCourseRecords[key] && val) {
-        mergedCourseRecords[key] = val;
-      }
-    }
-  }
+export function createDefaultState(): KrsPlannerState {
+  const defaultSelected = [
+    'SD234301', // Matematika Diskrit (3)
+    'SD234302', // Teori Statistika II (3)
+    'SD234303', // Data Warehouse (4)
+    'SD234304', // Teknik Sampling dan Data Wrangling (4)
+    'SD234305', // Pengantar Struktur Data dan Algoritma (3)
+    'SD234306', // Pemodelan Statistika (4)
+  ]; // Total = 21 SKS
 
   return {
-    version: 1,
+    version: 2,
     profile: {
-      ...fallback.profile,
-      ...(parsed.profile ?? {}),
+      name: 'Mahasiswa Sains Data ITS',
+      activeSemester: 3,
+      previousIps: 3.65,
+      academicYear: '2026/2027 Gasal',
+    },
+    selectedCourseIds: defaultSelected,
+    submittedCourseIds: defaultSelected,
+    submittedAt: new Date().toISOString(),
+    lastUpdated: new Date().toISOString(),
+  };
+}
+
+function hydrateState(parsed: Partial<KrsPlannerState>): KrsPlannerState {
+  const fallback = createDefaultState();
+
+  const rawYear = parsed.profile?.academicYear;
+  const academicYear: AcademicYearId =
+    rawYear && VALID_ACADEMIC_YEARS.has(rawYear)
+      ? (rawYear as AcademicYearId)
+      : fallback.profile.academicYear;
+
+  const sanitizeIds = (ids: unknown, fb: string[]): string[] => {
+    if (!Array.isArray(ids)) return fb;
+    return Array.from(
+      new Set(ids.filter((id): id is string => typeof id === 'string' && Boolean(MASTER_COURSE_MAP[id])))
+    );
+  };
+
+  return {
+    version: 2,
+    profile: {
+      name:
+        typeof parsed.profile?.name === 'string' && parsed.profile.name.trim()
+          ? parsed.profile.name
+          : fallback.profile.name,
       activeSemester: Math.min(
         8,
-        Math.max(1, Number(parsed.profile?.activeSemester ?? fallback.profile.activeSemester))
+        Math.max(1, Math.round(Number(parsed.profile?.activeSemester ?? fallback.profile.activeSemester)))
       ),
+      previousIps: clampIps(
+        Number(parsed.profile?.previousIps ?? fallback.profile.previousIps)
+      ),
+      academicYear,
     },
-    courseRecords: mergedCourseRecords,
-    schedules: Array.isArray(parsed.schedules) ? parsed.schedules : fallback.schedules,
-    assignments: Array.isArray(parsed.assignments) ? parsed.assignments : fallback.assignments,
-    studySessions: Array.isArray(parsed.studySessions)
-      ? parsed.studySessions
-      : fallback.studySessions,
-    nextSemesterPlan: Array.isArray(parsed.nextSemesterPlan)
-      ? parsed.nextSemesterPlan
-      : fallback.nextSemesterPlan,
-    personalAchievements: Array.isArray(parsed.personalAchievements)
-      ? parsed.personalAchievements
-      : fallback.personalAchievements,
-    customCourses: Array.isArray(parsed.customCourses) ? parsed.customCourses : [],
+    selectedCourseIds: sanitizeIds(parsed.selectedCourseIds, fallback.selectedCourseIds),
+    submittedCourseIds: sanitizeIds(parsed.submittedCourseIds, fallback.submittedCourseIds),
+    submittedAt: typeof parsed.submittedAt === 'string' ? parsed.submittedAt : null,
     lastUpdated: parsed.lastUpdated ?? new Date().toISOString(),
   };
 }
 
-export const localPlannerStorage: StorageAdapter = {
-  load(): PersonalPlannerState {
+export const krsStorage = {
+  load(): KrsPlannerState {
     if (typeof window === 'undefined' || !window.localStorage) {
-      return createInitialSampleState();
+      return createDefaultState();
     }
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) {
-        const initial = createInitialSampleState();
+        const initial = createDefaultState();
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
         return initial;
       }
-      const parsed = JSON.parse(raw) as Partial<PersonalPlannerState>;
+      const parsed = JSON.parse(raw) as Partial<KrsPlannerState>;
       return hydrateState(parsed);
     } catch {
-      return createInitialSampleState();
+      return createDefaultState();
     }
   },
 
-  save(state: PersonalPlannerState): void {
+  save(state: KrsPlannerState): void {
     if (typeof window === 'undefined' || !window.localStorage) return;
     try {
       window.localStorage.setItem(
@@ -94,40 +103,7 @@ export const localPlannerStorage: StorageAdapter = {
         JSON.stringify({ ...state, lastUpdated: new Date().toISOString() })
       );
     } catch {
-      // Storage quota or private mode fallback
-    }
-  },
-
-  clear(): void {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // noop
+      // Private mode or storage quota fallback
     }
   },
 };
-
-export function validateImportedJson(rawJson: string): {
-  ok: true;
-  state: PersonalPlannerState;
-} | {
-  ok: false;
-  error: string;
-} {
-  try {
-    const parsed = JSON.parse(rawJson) as Partial<PersonalPlannerState>;
-    if (!parsed || typeof parsed !== 'object' || !parsed.profile) {
-      return {
-        ok: false,
-        error: 'Format JSON tidak valid: objek profile tidak ditemukan.',
-      };
-    }
-    return { ok: true, state: hydrateState(parsed) };
-  } catch {
-    return {
-      ok: false,
-      error: 'File JSON tidak dapat dibaca. Pastikan berkas berasal dari fitur ekspor SaDa Plan.',
-    };
-  }
-}
